@@ -1,145 +1,181 @@
-local CombatService = {}
+--[[
+	================================================================================
+	FILE: CombatService.lua
+	DESCRIPTION: Manages server-side melee combat logic. Binds dynamic hitboxes, 
+	             validates block/parry timing, processes damage calculation, and 
+	             awards achievements for precise defensive maneuvers.
+	================================================================================
+]]
 
--- Bring in the AchievementManager at the top so it's ready!
+-- // DEPENDENCIES \\ --
+local Debris = game:GetService("Debris")
+
+-- Loads the manager once at the module level so it's globally available
 local AchievementManager = require(script.Parent:WaitForChild("AchievementManager"))
 
+local CombatService = {}
+
+-- // CONSTANTS & BALANCING \\ --
+local BASE_DAMAGE = 15
+local DAMAGE_PER_LEVEL = 10 
+local PARRY_WINDOW = 0.3 -- The strict 300ms window required to trigger a Perfect Parry
+
+
+-- // CORE LOGIC \\ --
+
+--[[
+	Injects server-side combat logic into a physical tool.
+	@param tool (Tool) - The weapon being bound to this service.
+]]
 function CombatService.BindSword(tool)
-    local hitbox = tool:WaitForChild("Hitbox")
+	local hitbox = tool:WaitForChild("Hitbox")
 
-    local ServerFolder = game:GetService("ServerScriptService"):WaitForChild("Server")
-    local AchievementManager = require(ServerFolder.Services:WaitForChild("AchievementManager"))
+	-- ==========================================
+	-- NETWORK EVENT INITIALIZATION
+	-- ==========================================
+	-- We use FindFirstChild or Instance.new to safely create these events. 
+	-- This ensures we never accidentally create duplicates if the sword is dropped and picked up again.
+	local combatEvent = tool:FindFirstChild("CombatEvent") or Instance.new("RemoteEvent")
+	combatEvent.Name = "CombatEvent"
+	combatEvent.Parent = tool
 
-    -- ==========================================
-    -- CREATE / FIND REMOTE EVENTS
-    -- ==========================================
-    -- This safely creates the events so neither script freezes waiting for them!
-    local combatEvent = tool:FindFirstChild("CombatEvent") or Instance.new("RemoteEvent")
-    combatEvent.Name = "CombatEvent"
-    combatEvent.Parent = tool
-
-    local blockEvent = tool:FindFirstChild("BlockEvent") or Instance.new("RemoteEvent")
-    blockEvent.Name = "BlockEvent"
-    blockEvent.Parent = tool
+	local blockEvent = tool:FindFirstChild("BlockEvent") or Instance.new("RemoteEvent")
+	blockEvent.Name = "BlockEvent"
+	blockEvent.Parent = tool
 
 
-    local BASE_DAMAGE = 15
-    local DAMAGE_PER_LEVEL = 10 
-    local PARRY_WINDOW = 0.3 -- You have 0.3 seconds to get a perfect parry
+	-- ==========================================
+	-- BLOCK STATE MANAGEMENT
+	-- ==========================================
+	blockEvent.OnServerEvent:Connect(function(player, isBlocking)
+		-- Security check: Ensure the player firing the event is actually holding the weapon
+		if tool.Parent ~= player.Character then return end
 
-    -- ==========================================
-    -- BLOCK STATE MANAGER
-    -- ==========================================
-    blockEvent.OnServerEvent:Connect(function(player, isBlocking)
-        if tool.Parent ~= player.Character then return end
+		local character = player.Character
+		if isBlocking then
+			-- os.clock() provides microsecond-perfect server time. 
+			-- We stamp this onto the character so we can mathematically verify parries later.
+			character:SetAttribute("IsBlocking", true)
+			character:SetAttribute("BlockStartTime", os.clock())
+		else
+			character:SetAttribute("IsBlocking", false)
+		end
+	end)
 
-        local character = player.Character
-        if isBlocking then
-            -- Stamp the character with the exact millisecond they raised their guard
-            character:SetAttribute("IsBlocking", true)
-            character:SetAttribute("BlockStartTime", os.clock())
-        else
-            character:SetAttribute("IsBlocking", false)
-        end
-    end)
 
-    -- ==========================================
-    -- HIT DETECTION & DAMAGE
-    -- ==========================================
-    combatEvent.OnServerEvent:Connect(function(player)
-        if tool.Parent ~= player.Character then return end
+	-- ==========================================
+	-- HIT DETECTION & DAMAGE RESOLUTION
+	-- ==========================================
+	combatEvent.OnServerEvent:Connect(function(player)
+		if tool.Parent ~= player.Character then return end
 
-        local character = player.Character
-        local level = tool:GetAttribute("DamageLevel") or 0
-        local finalDamage = BASE_DAMAGE + (level * DAMAGE_PER_LEVEL)
+		local character = player.Character
+		
+		-- Calculate total damage based on Blacksmith upgrades
+		local level = tool:GetAttribute("DamageLevel") or 0
+		local finalDamage = BASE_DAMAGE + (level * DAMAGE_PER_LEVEL)
 
-        local overlapParams = OverlapParams.new()
-        overlapParams.FilterDescendantsInstances = {character}
-        overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+		-- Spatial Query setup. This is vastly superior to the laggy ".Touched" event.
+		-- We exclude the attacker's own body so they can't accidentally hit themselves.
+		local overlapParams = OverlapParams.new()
+		overlapParams.FilterDescendantsInstances = {character}
+		overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 
-        local partsInHitbox = workspace:GetPartsInPart(hitbox, overlapParams)
-        local hitCharacters = {} 
+		-- Perform the 3D spatial check
+		local partsInHitbox = workspace:GetPartsInPart(hitbox, overlapParams)
+		local hitCharacters = {} 
 
-        for _, part in ipairs(partsInHitbox) do
-            local enemyModel = part:FindFirstAncestorOfClass("Model")
+		for _, part in ipairs(partsInHitbox) do
+			local enemyModel = part:FindFirstAncestorOfClass("Model")
 
-            if enemyModel and not hitCharacters[enemyModel] then
-                local enemyHumanoid = enemyModel:FindFirstChild("Humanoid")
+			-- Ensure we hit a valid enemy, and that we haven't already hit them in this exact swing
+			if enemyModel and not hitCharacters[enemyModel] then
+				local enemyHumanoid = enemyModel:FindFirstChild("Humanoid")
 
-                if enemyHumanoid and enemyHumanoid.Health > 0 then
-                    hitCharacters[enemyModel] = true
+				if enemyHumanoid and enemyHumanoid.Health > 0 then
+					-- Register the hit to prevent double-damage
+					hitCharacters[enemyModel] = true
 
-                    -- Check the enemy's block status
-                    local isEnemyBlocking = enemyModel:GetAttribute("IsBlocking")
-                    local blockStartTime = enemyModel:GetAttribute("BlockStartTime") or 0
-                    local timeSinceBlock = os.clock() - blockStartTime
+					-- Read the defender's current defensive state
+					local isEnemyBlocking = enemyModel:GetAttribute("IsBlocking")
+					local blockStartTime = enemyModel:GetAttribute("BlockStartTime") or 0
+					
+					-- Calculate exactly how long their shield has been raised
+					local timeSinceBlock = os.clock() - blockStartTime
 
-                    if isEnemyBlocking then
-                        if timeSinceBlock <= PARRY_WINDOW then
-                            -- PERFECT PARRY (0 Damage)
-                            print("PERFECT PARRY!")
+					if isEnemyBlocking then
+						if timeSinceBlock <= PARRY_WINDOW then
+							-- STATE: PERFECT PARRY (0 Damage)
+							print("PERFECT PARRY!")
 
-                            -- AWARD THE ACHIEVEMENT!
-                            -- Look up the actual Player attached to the DEFENDER that just parried
-                            local targetPlayer = game.Players:GetPlayerFromCharacter(enemyModel) 
+							-- Cross-reference the hit model to see if it belongs to a real player
+							local targetPlayer = game.Players:GetPlayerFromCharacter(enemyModel) 
 
-                            -- If it found a real player (and not another dummy), give them the achievement!
-                            if targetPlayer then
-                                AchievementManager.Award(targetPlayer, "Untouchable")
-                            end
+							-- If the defender was a real player (not an NPC), grant the achievement
+							if targetPlayer then
+								AchievementManager.Award(targetPlayer, "Untouchable")
+							end
 
-                            -- Optional: Create a blue spark to show the parry
-                            local spark = Instance.new("Part")
-                            spark.Size = Vector3.new(2, 2, 2)
-                            spark.Color = Color3.fromRGB(50, 200, 255)
-                            spark.Material = Enum.Material.Neon
-                            spark.Anchored = true
-                            spark.CanCollide = false
-                            spark.Position = part.Position
-                            spark.Parent = workspace
-                            task.delay(0.1, function() spark:Destroy() end)
+							-- Visual Feedback: Blue Spark
+							local spark = Instance.new("Part")
+							spark.Size = Vector3.new(2, 2, 2)
+							spark.Color = Color3.fromRGB(50, 200, 255)
+							spark.Material = Enum.Material.Neon
+							spark.Anchored = true
+							spark.CanCollide = false
+							spark.Position = part.Position
+							spark.Parent = workspace
+							
+							Debris:AddItem(spark, 0.1)
 
-                        else
-                            -- NORMAL BLOCK (50% Damage)
-                            print("BLOCKED!")
-                            enemyHumanoid:TakeDamage(finalDamage * 0.5)
+						else
+							-- STATE: NORMAL BLOCK (50% Damage Mitigation)
+							print("BLOCKED!")
+							enemyHumanoid:TakeDamage(finalDamage * 0.5)
 
-                            -- Optional: Create a yellow spark for a block
-                            local spark = Instance.new("Part")
-                            spark.Size = Vector3.new(1, 1, 1)
-                            spark.Color = Color3.fromRGB(255, 215, 0)
-                            spark.Material = Enum.Material.Neon
-                            spark.Anchored = true
-                            spark.CanCollide = false
-                            spark.Position = part.Position
-                            spark.Parent = workspace
-                            task.delay(0.1, function() spark:Destroy() end)
-                        end
-                    else
-                        -- CLEAN HIT (100% Damage)
-                        -- Create a tag
-                        local tag = Instance.new("ObjectValue")
-                        tag.Name = "creator"
-                        tag.Value = player
-                        tag.Parent = enemyHumanoid
-                        game.Debris:AddItem(tag, 2) -- Deletes the tag after 2 seconds to keep it clean
+							-- Visual Feedback: Yellow Spark
+							local spark = Instance.new("Part")
+							spark.Size = Vector3.new(1, 1, 1)
+							spark.Color = Color3.fromRGB(255, 215, 0)
+							spark.Material = Enum.Material.Neon
+							spark.Anchored = true
+							spark.CanCollide = false
+							spark.Position = part.Position
+							spark.Parent = workspace
+							
+							Debris:AddItem(spark, 0.1)
+						end
+					else
+						-- STATE: CLEAN HIT (100% Damage)
+						
+						-- Assign a standard Roblox "creator" tag. 
+						-- This ensures the player is credited for the kill if the enemy dies from this strike.
+						local tag = Instance.new("ObjectValue")
+						tag.Name = "creator"
+						tag.Value = player
+						tag.Parent = enemyHumanoid
+						
+						Debris:AddItem(tag, 2) 
 
-                        -- Deal the damage
-                        enemyHumanoid:TakeDamage(finalDamage)
+						-- Apply health reduction
+						enemyHumanoid:TakeDamage(finalDamage)
 
-                        local impact = Instance.new("Part")
-                        impact.Size = Vector3.new(1, 1, 1)
-                        impact.Color = Color3.fromRGB(255, 50, 50)
-                        impact.Material = Enum.Material.Neon
-                        impact.Anchored = true
-                        impact.CanCollide = false
-                        impact.Position = part.Position
-                        impact.Parent = workspace
-                        task.delay(0.1, function() impact:Destroy() end)
-                    end
-                end
-            end
-        end
-    end)
+						-- Visual Feedback: Red Blood/Impact
+						local impact = Instance.new("Part")
+						impact.Size = Vector3.new(1, 1, 1)
+						impact.Color = Color3.fromRGB(255, 50, 50)
+						impact.Material = Enum.Material.Neon
+						impact.Anchored = true
+						impact.CanCollide = false
+						impact.Position = part.Position
+						impact.Parent = workspace
+						
+						Debris:AddItem(impact, 0.1)
+					end
+				end
+			end
+		end
+	end)
 end
 
 return CombatService

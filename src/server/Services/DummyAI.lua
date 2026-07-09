@@ -1,33 +1,62 @@
--- DummyAI.lua
+--[[
+	================================================================================
+	FILE: DummyAI.lua
+	DESCRIPTION: Server-side logic for the Training Dummy NPC. 
+	             Handles target acquisition, pathfinding, attack telegraphing, 
+	             and interaction with the player's blocking/parrying system.
+	================================================================================
+]]
+
+-- // DEPENDENCIES \\ --
+local AchievementManager = require(script.Parent:WaitForChild("AchievementManager"))
+
 local DummyAI = {}
 
+-- // CONSTANTS & BALANCING \\ --
+local DAMAGE = 20
+local ATTACK_RANGE = 6 
+local ATTACK_COOLDOWN = 3 
+local PARRY_WINDOW = 0.3 
+
+local COLOR_TELEGRAPH = Color3.fromRGB(255, 50, 50) -- Aggro Red
+local COLOR_IDLE = Color3.fromRGB(163, 162, 165) -- Default Grey
+local COLOR_SPARK = Color3.fromRGB(50, 200, 255) -- Parry Blue
+
+
+-- // CORE LOGIC \\ --
+
+--[[
+	Initializes the artificial intelligence loop for a specific physical dummy.
+	@param dummy (Model) - The physical 3D model of the dummy in the workspace.
+]]
 function DummyAI.StartBrain(dummy)
 	local humanoid = dummy:WaitForChild("Humanoid")
 	local rootPart = dummy:WaitForChild("HumanoidRootPart")
 
-	-- Updated to relative path so it finds it in the Services folder!
-	local AchievementManager = require(script.Parent:WaitForChild("AchievementManager"))
-
-	local DAMAGE = 20
-	local ATTACK_RANGE = 6 
-	local ATTACK_COOLDOWN = 3 
-	local PARRY_WINDOW = 0.3 
-
 	-- ==========================================
-	-- DUMMY AI LOOP
+	-- MAIN AI LOOP
 	-- ==========================================
-	-- We put it in a coroutine/spawn so it doesn't yield other server scripts!
+	-- Wrapping this in task.spawn creates a separate thread. If we didn't do this, 
+	-- the 'while' loop would permanently freeze whatever server script called StartBrain()!
 	task.spawn(function()
+		
+		-- Polling interval: Evaluates the environment twice a second
 		while task.wait(0.5) do 
 			local target = nil
 			local closestDist = math.huge
 
-			-- 1. Find the nearest living player
+			-- ------------------------------------------
+			-- PHASE 1: TARGET ACQUISITION
+			-- ------------------------------------------
+			-- Iterate through all actual players (ignoring other NPCs) to find the nearest valid target.
 			for _, player in ipairs(game.Players:GetPlayers()) do
 				local char = player.Character
 				if char and char:FindFirstChild("HumanoidRootPart") then
 					local enemyHumanoid = char:FindFirstChild("Humanoid")
+					
+					-- Ensure the target is actually alive
 					if enemyHumanoid and enemyHumanoid.Health > 0 then
+						-- Calculate spatial distance using vector Magnitude
 						local dist = (char.HumanoidRootPart.Position - rootPart.Position).Magnitude
 						if dist < closestDist then
 							closestDist = dist
@@ -37,33 +66,47 @@ function DummyAI.StartBrain(dummy)
 				end
 			end
 
-			-- 2. Move to target and attack if close enough
+			-- ------------------------------------------
+			-- PHASE 2: PATHFINDING & COMBAT
+			-- ------------------------------------------
 			if target then
+				-- Command the dummy to walk towards the target
 				humanoid:MoveTo(target.HumanoidRootPart.Position)
 
 				if closestDist <= ATTACK_RANGE then
-					-- TELEGRAPH THE ATTACK! 
+					
+					-- TELEGRAPH: Visually warn the player that an attack is coming
 					for _, part in ipairs(dummy:GetChildren()) do
 						if part:IsA("BasePart") then
-							part.Color = Color3.fromRGB(255, 50, 50) 
+							part.Color = COLOR_TELEGRAPH 
 						end
 					end
 
+					-- Wind-up delay gives the player a brief window to react and raise their shield
 					task.wait(0.4) 
 
-					-- Re-check distance
+					-- Re-evaluate distance: The player might have dashed away during the wind-up
 					local newDist = (target.HumanoidRootPart.Position - rootPart.Position).Magnitude
+					
 					if newDist <= ATTACK_RANGE then
 						local targetHumanoid = target:FindFirstChild("Humanoid")
 
+						-- Read the player's defensive state attributes
 						local isBlocking = target:GetAttribute("IsBlocking")
 						local blockStartTime = target:GetAttribute("BlockStartTime") or 0
+						
+						-- Compare current server time against the exact millisecond the block started
 						local timeSinceBlock = os.clock() - blockStartTime
 
+						-- ------------------------------------------
+						-- PHASE 3: DAMAGE RESOLUTION
+						-- ------------------------------------------
 						if isBlocking then
 							if timeSinceBlock <= PARRY_WINDOW then
-								-- PERFECT PARRY
+								-- STATE: PERFECT PARRY
 								print("DUMMY: Player Parried! Attempting to find player data...")
+								
+								-- The dummy takes recoil damage for being parried
 								humanoid:TakeDamage(DAMAGE * 0.25) 
 
 								local targetPlayer = game.Players:GetPlayerFromCharacter(target)
@@ -75,35 +118,37 @@ function DummyAI.StartBrain(dummy)
 									warn("DUMMY ERROR: Could not link the parrying model to a real player!")
 								end
 
-								-- Blue Spark
+								-- Visual Feedback: Parry Spark
 								local spark = Instance.new("Part")
 								spark.Size = Vector3.new(3, 3, 3)
-								spark.Color = Color3.fromRGB(50, 200, 255)
+								spark.Color = COLOR_SPARK
 								spark.Material = Enum.Material.Neon
 								spark.Anchored = true
 								spark.CanCollide = false
 								spark.Position = target.HumanoidRootPart.Position
 								spark.Parent = workspace
+								
 								task.delay(0.1, function() spark:Destroy() end)
 							else
-								-- NORMAL BLOCK
+								-- STATE: NORMAL BLOCK (50% Damage)
 								print("DUMMY: Player Blocked!")
 								targetHumanoid:TakeDamage(DAMAGE * 0.5)
 							end
 						else
-							-- CLEAN HIT
+							-- STATE: CLEAN HIT (100% Damage)
 							print("DUMMY: Clean Hit!")
 							targetHumanoid:TakeDamage(DAMAGE)
 						end
 					end
 
-					-- Reset Dummy Color to grey
+					-- Reset dummy visual state back to idle
 					for _, part in ipairs(dummy:GetChildren()) do
 						if part:IsA("BasePart") then
-							part.Color = Color3.fromRGB(163, 162, 165)
+							part.Color = COLOR_IDLE
 						end
 					end
 
+					-- Enforce the attack cooldown before allowing the next strike
 					task.wait(ATTACK_COOLDOWN)
 				end
 			end

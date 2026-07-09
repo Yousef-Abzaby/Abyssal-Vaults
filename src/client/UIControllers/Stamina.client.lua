@@ -1,38 +1,66 @@
+--[[
+	================================================================================
+	FILE: StaminaController.client.lua
+	DESCRIPTION: Manages the dynamic Stamina Bar UI. Listens for attribute changes 
+	             on the player's character to smoothly animate stamina depletion 
+	             (dashing) and capacity upgrades (equipping armor).
+	================================================================================
+]]
+
+-- // DEPENDENCIES \\ --
 local Players = game:GetService("Players")
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
 local TweenService = game:GetService("TweenService")
 
-local gui = playerGui:WaitForChild("HUDGui")
+-- // ENVIRONMENT VARIABLES \\ --
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 
--- Wait for the UI elements to load
+-- // UI REFERENCES \\ --
+local gui = playerGui:WaitForChild("HUDGui")
 local bgFrame = gui:WaitForChild("StaminaBarBG")
 local fillFrame = bgFrame:WaitForChild("StaminaFill")
--- If you have a text label for stamina, it will find it. If not, it safely ignores it!
-local staminaText = bgFrame:FindFirstChild("StaminaText") 
 
+-- FindFirstChild is used here instead of WaitForChild so the script won't 
+-- infinitely yield or crash if the text label is missing or removed later.
+local staminaText = bgFrame:FindFirstChild("StaminaText")
+
+-- // CONSTANTS & THEMES \\ --
+local COLOR_ACTIVE = Color3.fromRGB(50, 150, 255) -- Stamina Blue
+local COLOR_EXHAUSTED = Color3.fromRGB(255, 120, 50) -- Exhausted Orange
+local EXHAUSTION_THRESHOLD = 0.25 -- Triggers warning color at 25% stamina
+
+local TWEEN_INFO = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+
+-- // CORE LOGIC \\ --
+
+--[[
+	Calculates the current stamina state and triggers the visual UI updates.
+	Abstracted into a separate function to handle both capacity upgrades and usage.
+]]
 local function updateStamina(character)
-	-- Read the attributes from the character. If they don't exist yet, default to 100.
+	-- 1. Data Retrieval & Sanitization
+	-- Defaults to 100 if the attributes haven't replicated from the server yet.
 	local maxStamina = character:GetAttribute("MaxStamina") or 100
 	local currentStamina = character:GetAttribute("CurrentStamina") or maxStamina
 
-	-- 1. Update the text (if you have a text label)
+	-- 2. Text Update (Optional fallback)
 	if staminaText then
 		staminaText.Text = math.floor(currentStamina) .. " / " .. math.floor(maxStamina)
 	end
 
-	-- 2. Calculate the percentage of stamina remaining
+	-- 3. Ratio Calculation
+	-- math.clamp strictly bounds the percentage between 0 and 1 to prevent UI over-scaling.
 	local percentage = math.clamp(currentStamina / maxStamina, 0, 1)
 
-	-- 3. Color change logic (Bright Blue normally, Orange when almost empty)
-	local targetColor = Color3.fromRGB(50, 150, 255) -- Stamina Blue
-	if percentage <= 0.25 then
-		targetColor = Color3.fromRGB(255, 120, 50) -- Exhausted Orange
+	-- 4. State Styling
+	local targetColor = COLOR_ACTIVE
+	if percentage <= EXHAUSTION_THRESHOLD then
+		targetColor = COLOR_EXHAUSTED
 	end
 
-	-- 4. Smoothly animate the fill bar
-	local tweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	local tween = TweenService:Create(fillFrame, tweenInfo, {
+	-- 5. Visual Animation
+	local tween = TweenService:Create(fillFrame, TWEEN_INFO, {
 		Size = UDim2.new(percentage, 0, 1, 0),
 		BackgroundColor3 = targetColor
 	})
@@ -40,26 +68,35 @@ local function updateStamina(character)
 	tween:Play()
 end
 
-local function onCharacterAdded(character)
-	-- Give the server a tiny fraction of a second to apply the armor stats
-	task.wait(0.1) 
 
-	-- Do an initial update so the bar is the correct size when you spawn
+-- // EVENT CONNECTIONS \\ --
+
+--[[
+	Binds the stamina tracking logic to a newly spawned character.
+]]
+local function onCharacterAdded(character)
+	-- Yield briefly to allow server-sided armor stats to apply to the character.
+	-- Without this, the UI might calculate based on the default 100 stamina.
+	task.wait(0.1)
+
+	-- Force an initial update so the UI sizes correctly upon spawning
 	updateStamina(character)
 
-	-- Listen for when the player dashes (CurrentStamina goes down)
+	-- Bind to depletion events (e.g., using a dash ability)
 	character:GetAttributeChangedSignal("CurrentStamina"):Connect(function()
 		updateStamina(character)
 	end)
 
-	-- Listen for when the player equips Blacksmith armor (MaxStamina goes up)
+	-- Bind to capacity upgrades (e.g., equipping new blacksmith gear)
 	character:GetAttributeChangedSignal("MaxStamina"):Connect(function()
 		updateStamina(character)
 	end)
 end
 
--- Connect to the existing character, or wait for the next one to spawn
+-- Initialization check in case the script loads after the player's initial spawn
 if player.Character then
 	onCharacterAdded(player.Character)
 end
+
+-- Bind to future respawns
 player.CharacterAdded:Connect(onCharacterAdded)
