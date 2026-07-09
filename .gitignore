@@ -1,8 +1,16 @@
-# Project place file
-/_2.rbxlx
+# Roblox
+*.rbxl
+*.rbxlx
+*.rbxmx
+*.rbxm
 
-# Roblox Studio lock files
-/*.rbxlx.lock
-/*.rbxl.lock
+# Rojo / Foreman / Wally
+.robloxrc
+node_modules/
+Packages/
+ServerPackages/
+_Index/
 
-sourcemap.json
+# OS generated files
+.DS_Store
+Thumbs.db
