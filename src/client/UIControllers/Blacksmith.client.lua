@@ -18,53 +18,58 @@ local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 local playerGui = player:WaitForChild("PlayerGui")
 
--- // UI REFERENCES \\ --
-local gui = playerGui:WaitForChild("CraftingGui")
-local mainFrame = gui:WaitForChild("MainFrame")
-local closeBtn = mainFrame:WaitForChild("CloseBtn")
-local craftingList = mainFrame:WaitForChild("CraftingList")
-
-local tabContainer = mainFrame:WaitForChild("TabContainer") 
-local forgeTab = tabContainer:WaitForChild("ForgeTab")
-local refineTab = tabContainer:WaitForChild("RefineTab")
-
-local blacksmithNPC = Workspace:WaitForChild("BlacksmithNPC")
-local prompt = blacksmithNPC:WaitForChild("ProximityPrompt", 10) 
-
--- // NETWORKING \\ --
+-- // NETWORKING & WALKIE-TALKIE \\ --
 local advancedCraft = ReplicatedStorage:WaitForChild("AdvancedCraftAction")
 local inventoryAction = ReplicatedStorage:WaitForChild("InventoryAction") 
+local closeMenusEvent = ReplicatedStorage:WaitForChild("CloseMenusEvent")
 local CraftingDictionary = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CraftingDictionary"))
+
+-- // NPC REFERENCE \\ --
+local blacksmithNPC = Workspace:WaitForChild("BlacksmithNPC")
+local prompt = blacksmithNPC:WaitForChild("ProximityPrompt", 10) 
 
 -- // STATE TRACKING \\ --
 local currentTab = "Forge"
 local currentForgeRecipe = {} 
 
--- // UI INITIALIZATION \\ --
+-- // PROCEDURAL UI SETUP \\ --
+local gui = Instance.new("ScreenGui")
+gui.Name = "CraftingGui"
+gui.ResetOnSpawn = false
+gui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
 mainFrame.Size = UDim2.new(0, 450, 0, 550)
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 mainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
 mainFrame.Visible = false
+mainFrame.Parent = gui
 
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.Parent = mainFrame
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Name = "CloseBtn"
 closeBtn.Size = UDim2.new(1, 0, 0, 40)
 closeBtn.Text = "Leave Anvil"
 closeBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.Parent = mainFrame
 
-craftingList.Size = UDim2.new(1, 0, 1, -80)
-craftingList.Position = UDim2.new(0, 0, 0, 80)
-craftingList.BackgroundTransparency = 1
-craftingList.CanvasSize = UDim2.new(0, 0, 0, 0) 
-craftingList.AutomaticCanvasSize = Enum.AutomaticSize.Y
-
--- // FORMAT THE TAB NAVIGATION \\ --
+local tabContainer = Instance.new("Frame")
+tabContainer.Name = "TabContainer"
 tabContainer.Size = UDim2.new(1, 0, 0, 40)
 tabContainer.Position = UDim2.new(0, 0, 0, 40)
 tabContainer.BackgroundTransparency = 1
 tabContainer.BorderSizePixel = 0
+tabContainer.Parent = mainFrame
 
+local forgeTab = Instance.new("TextButton")
+forgeTab.Name = "ForgeTab"
 forgeTab.Size = UDim2.new(0.5, 0, 1, 0)
 forgeTab.Position = UDim2.new(0, 0, 0, 0)
 forgeTab.BackgroundColor3 = Color3.fromRGB(45, 45, 50) 
@@ -73,7 +78,10 @@ forgeTab.TextColor3 = Color3.fromRGB(255, 255, 255)
 forgeTab.Font = Enum.Font.GothamBold
 forgeTab.TextScaled = true
 forgeTab.BorderSizePixel = 0
+forgeTab.Parent = tabContainer
 
+local refineTab = Instance.new("TextButton")
+refineTab.Name = "RefineTab"
 refineTab.Size = UDim2.new(0.5, 0, 1, 0)
 refineTab.Position = UDim2.new(0.5, 0, 0, 0)
 refineTab.BackgroundColor3 = Color3.fromRGB(35, 35, 40) 
@@ -82,15 +90,38 @@ refineTab.TextColor3 = Color3.fromRGB(200, 200, 200)
 refineTab.Font = Enum.Font.GothamBold
 refineTab.TextScaled = true
 refineTab.BorderSizePixel = 0
+refineTab.Parent = tabContainer
+
+local craftingList = Instance.new("ScrollingFrame")
+craftingList.Name = "CraftingList"
+craftingList.Size = UDim2.new(1, 0, 1, -80)
+craftingList.Position = UDim2.new(0, 0, 0, 80)
+craftingList.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+craftingList.BorderSizePixel = 0
+craftingList.CanvasSize = UDim2.new(0, 0, 0, 0) 
+craftingList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+craftingList.ScrollBarThickness = 6
+craftingList.Parent = mainFrame
 
 local listLayout = Instance.new("UIListLayout")
 listLayout.Parent = craftingList
 listLayout.Padding = UDim.new(0, 10)
 listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
+local listPadding = Instance.new("UIPadding")
+listPadding.PaddingTop = UDim.new(0, 10)
+listPadding.Parent = craftingList
+
+
+-- // MENU TOGGLE SYNC \\ --
+closeMenusEvent.Event:Connect(function(openedMenuName)
+	if openedMenuName ~= "Crafting" then
+		mainFrame.Visible = false
+	end
+end)
+
 
 -- // PROCEDURAL BUILDERS \\ --
-
 local function createSlider(matName, maxAmount)
 	if maxAmount <= 0 then return end
 	currentForgeRecipe[matName] = 0
@@ -124,15 +155,23 @@ local function createSlider(matName, maxAmount)
 	local sliderTrack = Instance.new("Frame")
 	sliderTrack.Size = UDim2.new(1, 0, 0.2, 0)
 	sliderTrack.Position = UDim2.new(0, 0, 0.6, 0)
-	sliderTrack.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+	sliderTrack.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 	sliderTrack.BorderSizePixel = 0
 	sliderTrack.Parent = container
+	
+	local trackCorner = Instance.new("UICorner")
+	trackCorner.CornerRadius = UDim.new(0.5, 0)
+	trackCorner.Parent = sliderTrack
 
 	local sliderFill = Instance.new("Frame")
 	sliderFill.Size = UDim2.new(0, 0, 1, 0)
 	sliderFill.BackgroundColor3 = Color3.fromRGB(255, 150, 0) 
 	sliderFill.BorderSizePixel = 0
 	sliderFill.Parent = sliderTrack
+	
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(0.5, 0)
+	fillCorner.Parent = sliderFill
 
 	local dragButton = Instance.new("TextButton")
 	dragButton.Size = UDim2.new(1, 0, 3, 0)
@@ -179,28 +218,38 @@ local function createRefineButton(matName, amount)
 	if amount <= 0 then return end 
 
 	local frame = Instance.new("Frame")
-	frame.Size = UDim2.new(0.9, 0, 0, 50)
-	frame.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+	frame.Size = UDim2.new(0.95, 0, 0, 60)
+	frame.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
 	frame.Parent = craftingList
+	
+	local frameCorner = Instance.new("UICorner")
+	frameCorner.CornerRadius = UDim.new(0, 8)
+	frameCorner.Parent = frame
 
 	local info = Instance.new("TextLabel")
 	info.Size = UDim2.new(0.6, 0, 1, 0)
+	info.Position = UDim2.new(0.05, 0, 0, 0)
 	info.BackgroundTransparency = 1
 	info.Text = matName .. " (Owned: " .. amount .. ")\nCost: 10 = 1 Refined"
 	info.TextColor3 = Color3.fromRGB(255, 255, 255)
 	info.Font = Enum.Font.GothamBold
+	info.TextXAlignment = Enum.TextXAlignment.Left
 	info.TextScaled = true
 	info.Parent = frame
 
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(0.35, 0, 0.8, 0)
-	btn.Position = UDim2.new(0.6, 0, 0.1, 0)
+	btn.Size = UDim2.new(0.3, 0, 0.7, 0)
+	btn.Position = UDim2.new(0.65, 0, 0.15, 0)
 	btn.BackgroundColor3 = Color3.fromRGB(50, 150, 255) 
 	btn.Text = "Refine"
 	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	btn.Font = Enum.Font.GothamBlack
 	btn.TextScaled = true
 	btn.Parent = frame
+	
+	local btnCorner = Instance.new("UICorner")
+	btnCorner.CornerRadius = UDim.new(0, 6)
+	btnCorner.Parent = btn
 
 	btn.Activated:Connect(function()
 		if amount < 10 then
@@ -233,7 +282,6 @@ end
 
 
 -- // CORE LOGIC \\ --
-
 function refreshBlacksmithUI()
 	local data = inventoryAction:InvokeServer("GetData")
 	if not data then return end
@@ -247,10 +295,14 @@ function refreshBlacksmithUI()
 		
 		-- // THE PREDICTION TRACKER \\ --
 		local predictionContainer = Instance.new("Frame")
-		predictionContainer.Size = UDim2.new(0.9, 0, 0, 60)
-		predictionContainer.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+		predictionContainer.Size = UDim2.new(0.95, 0, 0, 70)
+		predictionContainer.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 		predictionContainer.BorderSizePixel = 0
 		predictionContainer.Parent = craftingList
+		
+		local predCorner = Instance.new("UICorner")
+		predCorner.CornerRadius = UDim.new(0, 8)
+		predCorner.Parent = predictionContainer
 
 		local predictionLabel = Instance.new("TextLabel")
 		predictionLabel.Size = UDim2.new(1, 0, 1, 0)
@@ -311,7 +363,7 @@ function refreshBlacksmithUI()
 		local selectedArmorSlot = "Helmet" 
 		
 		local slotContainer = Instance.new("Frame")
-		slotContainer.Size = UDim2.new(0.9, 0, 0, 40)
+		slotContainer.Size = UDim2.new(0.95, 0, 0, 40)
 		slotContainer.BackgroundTransparency = 1
 		slotContainer.Parent = craftingList
 		
@@ -329,6 +381,10 @@ function refreshBlacksmithUI()
 			btn.TextScaled = true
 			btn.Parent = slotContainer
 			
+			local sCorner = Instance.new("UICorner")
+			sCorner.CornerRadius = UDim.new(0, 6)
+			sCorner.Parent = btn
+			
 			btn.Activated:Connect(function()
 				selectedArmorSlot = slotName
 				for _, otherBtn in ipairs(slotButtons) do
@@ -341,7 +397,7 @@ function refreshBlacksmithUI()
 
 		-- 3. Build Forge Buttons
 		local buttonContainer = Instance.new("Frame")
-		buttonContainer.Size = UDim2.new(0.9, 0, 0, 60)
+		buttonContainer.Size = UDim2.new(0.95, 0, 0, 60)
 		buttonContainer.BackgroundTransparency = 1
 		buttonContainer.Parent = craftingList
 
@@ -353,6 +409,10 @@ function refreshBlacksmithUI()
 		forgeArmorBtn.Font = Enum.Font.GothamBlack
 		forgeArmorBtn.TextScaled = true
 		forgeArmorBtn.Parent = buttonContainer
+		
+		local faCorner = Instance.new("UICorner")
+		faCorner.CornerRadius = UDim.new(0, 8)
+		faCorner.Parent = forgeArmorBtn
 
 		local forgeWeaponBtn = Instance.new("TextButton")
 		forgeWeaponBtn.Size = UDim2.new(0.48, 0, 1, 0)
@@ -364,8 +424,11 @@ function refreshBlacksmithUI()
 		forgeWeaponBtn.TextScaled = true
 		forgeWeaponBtn.Parent = buttonContainer
 		
+		local fwCorner = Instance.new("UICorner")
+		fwCorner.CornerRadius = UDim.new(0, 8)
+		fwCorner.Parent = forgeWeaponBtn
+		
 		local function handleForge(category, btn, defaultColor)
-			-- Verify minimum material requirements first!
 			local totalMats = 0
 			for _, amount in pairs(currentForgeRecipe) do totalMats += amount end
 			
@@ -411,7 +474,6 @@ function refreshBlacksmithUI()
 end
 
 -- // EVENT CONNECTIONS \\ --
-
 forgeTab.Activated:Connect(function()
 	currentTab = "Forge"
 	refreshBlacksmithUI()
@@ -426,6 +488,7 @@ if prompt then
 	prompt.Triggered:Connect(function(triggeringPlayer)
 		if triggeringPlayer == player then
 			mainFrame.Visible = true
+			closeMenusEvent:Fire("Crafting")
 			refreshBlacksmithUI() 
 		end
 	end)

@@ -3,122 +3,153 @@
 	FILE: BossHealthController.client.lua
 	DESCRIPTION: Manages the dynamic Boss Health Bar UI. Constantly polls the 
 	             workspace for the active boss entity and smoothly updates the 
-	             visual representation of its health in real-time.
+	             visual representation of its health in real-time. Also manages 
+	             UI visibility based on player proximity to the arena.
 	================================================================================
 ]]
 
--- // DEPENDENCIES \\ --
+-- // DEPENDENCIES & ENVIRONMENT \\ --
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
--- // ENVIRONMENT VARIABLES \\ --
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- // UI REFERENCES \\ --
--- Connect to the physical GUI instantiated on the player's screen
-local gui = playerGui:WaitForChild("BossHealthGui")
-local mainFrame = gui:WaitForChild("MainFrame")
-local fillBar = mainFrame:WaitForChild("FillBar")
-local healthText = mainFrame:WaitForChild("HealthText")
+-- Arena Setup
+local teleportNodes = Workspace:WaitForChild("TeleportNodes")
+local arenaCenter = teleportNodes:WaitForChild("ArenaSpawnLocation")
+local ARENA_RADIUS = 250 
 
--- Initialize UI State: Hide the overlay until the boss is actually detected
-mainFrame.Visible = false
-
--- // CONSTANTS & CONFIGURATION \\ --
--- Defines the easing style for the health bar shrinking. Quad/Out creates a fast 
--- initial drop that smoothly decelerates, making hits feel impactful.
+-- Animation & Tracking
 local SMOOTH_DROP_INFO = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-
--- PERFORMANCE SAFEGUARD: Tracks the last recorded health value. 
--- Firing a new Tween every single frame will cause severe client lag. This ensures 
--- we only instantiate a Tween when the boss actually takes damage.
 local lastKnownHealth = -1 
+
+
+-- // PROCEDURAL UI SETUP \\ --
+local gui = Instance.new("ScreenGui")
+gui.Name = "BossHealthGui"
+gui.ResetOnSpawn = false
+gui.Enabled = false -- Starts hidden until they enter the arena
+gui.Parent = playerGui
+
+-- The dark container for the health bar
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0.5, 0, 0, 40) -- Takes up 50% of the top of the screen
+mainFrame.AnchorPoint = Vector2.new(0.5, 0)
+mainFrame.Position = UDim2.new(0.5, 0, 0.05, 0) -- Placed slightly down from the top edge
+mainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+mainFrame.Visible = false
+mainFrame.Parent = gui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 8)
+mainCorner.Parent = mainFrame
+
+local uiStroke = Instance.new("UIStroke")
+uiStroke.Color = Color3.fromRGB(0, 0, 0)
+uiStroke.Thickness = 3
+uiStroke.Parent = mainFrame
+
+-- The actual red health that shrinks
+local fillBar = Instance.new("Frame")
+fillBar.Name = "FillBar"
+fillBar.Size = UDim2.new(1, 0, 1, 0)
+fillBar.BackgroundColor3 = Color3.fromRGB(200, 50, 50) -- Aggressive Boss Red
+fillBar.BorderSizePixel = 0
+fillBar.Parent = mainFrame
+
+local fillCorner = Instance.new("UICorner")
+fillCorner.CornerRadius = UDim.new(0, 8)
+fillCorner.Parent = fillBar
+
+-- The text displaying HP numbers
+local healthText = Instance.new("TextLabel")
+healthText.Name = "HealthText"
+healthText.Size = UDim2.new(1, 0, 1, 0)
+healthText.BackgroundTransparency = 1
+healthText.Text = "0 / 0"
+healthText.TextColor3 = Color3.fromRGB(255, 255, 255)
+healthText.Font = Enum.Font.GothamBlack
+healthText.TextScaled = true
+healthText.Parent = mainFrame
+
+local textStroke = Instance.new("UIStroke")
+textStroke.Color = Color3.fromRGB(0, 0, 0)
+textStroke.Thickness = 2
+textStroke.Parent = healthText
+
+-- Optional: A menacing title above the health bar
+local titleText = Instance.new("TextLabel")
+titleText.Name = "TitleText"
+titleText.Size = UDim2.new(1, 0, 0.8, 0)
+titleText.Position = UDim2.new(0, 0, -1, 0) -- Hovers directly above the bar
+titleText.BackgroundTransparency = 1
+titleText.Text = "TITAN BOSS"
+titleText.TextColor3 = Color3.fromRGB(255, 100, 100)
+titleText.Font = Enum.Font.GothamBlack
+titleText.TextScaled = true
+titleText.Parent = mainFrame
+
+local titleStroke = Instance.new("UIStroke")
+titleStroke.Color = Color3.fromRGB(0, 0, 0)
+titleStroke.Thickness = 2
+titleStroke.Parent = titleText
+
 
 -- // CORE LOGIC \\ --
 
---[[
-	RenderStepped fires every single frame, right before the screen is drawn.
-	This is the optimal connection for UI tracking, as it guarantees the health bar 
-	is perfectly synced with the player's monitor refresh rate without stuttering.
-]]
+-- Unified RenderStepped loop for both Proximity and Health tracking
 RunService.RenderStepped:Connect(function()
-	-- Attempt to locate the boss in the global workspace
-	local boss = workspace:FindFirstChild("TitanBoss")
+	-- 1. ARENA VISIBILITY LOGIC
+	local character = player.Character
+	if character and character:FindFirstChild("HumanoidRootPart") then
+		local rootPart = character.HumanoidRootPart
+		local distance = (rootPart.Position - arenaCenter.Position).Magnitude
+		
+		if distance <= ARENA_RADIUS then
+			gui.Enabled = true
+		else
+			gui.Enabled = false
+			-- If they leave the arena, we skip the health math entirely for performance
+			return 
+		end
+	end
+
+	-- 2. BOSS HEALTH TRACKING LOGIC
+	local boss = Workspace:FindFirstChild("TitanBoss")
 
 	if boss then
 		local humanoid = boss:FindFirstChild("Humanoid")
 
-		-- Ensure the boss is fully loaded and currently alive
 		if humanoid and humanoid.Health > 0 then
-			
-			-- Reveal the UI if it isn't already visible
 			if not mainFrame.Visible then
 				mainFrame.Visible = true
 			end
 
-			-- Floor the values to prevent ugly decimals (e.g., 99.453 / 100) on the UI
 			local currentHp = math.floor(humanoid.Health)
 			local maxHp = math.floor(humanoid.MaxHealth)
 
 			healthText.Text = currentHp .. " / " .. maxHp
 
-			-- CACHE CHECK: Only trigger the animation logic if the health mathematically changed
 			if currentHp ~= lastKnownHealth then
 				lastKnownHealth = currentHp
 
-				-- Calculate the percentage (0.0 to 1.0) for the UI Scale
+				-- Calculate percentage and Tween
 				local healthPercent = currentHp / maxHp
-
-				-- Tween the X Scale to the new percentage while leaving the Y Scale at 1 (100%)
 				local shrinkAnimation = TweenService:Create(fillBar, SMOOTH_DROP_INFO, {
 					Size = UDim2.new(healthPercent, 0, 1, 0)
 				})
 				
 				shrinkAnimation:Play()
 			end
-
 		else
-			-- Boss is dead: hide the UI
 			mainFrame.Visible = false
 		end
 	else
-		-- Boss does not exist in the workspace: hide the UI and reset the cache tracker
 		mainFrame.Visible = false
 		lastKnownHealth = -1
-	end
-end)
-
--- // ARENA VISIBILITY LOGIC \\ --
-local RunService = game:GetService("RunService")
-local Workspace = game:GetService("Workspace")
-local Players = game:GetService("Players")
-
-local player = Players.LocalPlayer
-
--- Locate the center of the arena using the spawn node we created earlier
-local teleportNodes = Workspace:WaitForChild("TeleportNodes")
-local arenaCenter = teleportNodes:WaitForChild("ArenaSpawnLocation")
-
--- Since your arena is 400x400 studs, a radius of 250 safely covers the entire floor
-local ARENA_RADIUS = 250 
-
--- A RenderStepped loop runs every single frame to check the player's location
-RunService.RenderStepped:Connect(function()
-	local character = player.Character
-	
-	if character and character:FindFirstChild("HumanoidRootPart") then
-		local rootPart = character.HumanoidRootPart
-		
-		-- Calculate the distance between the player and the Arena Spawn
-		local distance = (rootPart.Position - arenaCenter.Position).Magnitude
-		
-		-- Assuming your main UI reference is named 'gui' or 'bossGui'
-		if distance <= ARENA_RADIUS then
-			gui.Enabled = true
-		else
-			gui.Enabled = false
-		end
 	end
 end)

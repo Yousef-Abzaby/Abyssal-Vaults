@@ -1,9 +1,9 @@
 --[[
 	================================================================================
 	FILE: InventoryController.client.lua
-	DESCRIPTION: Manages the Player's personal Inventory menu. Displays owned 
-	             materials and procedurally generates stat cards for RNG-forged 
-	             gear, allowing the player to equip their custom loadouts.
+	DESCRIPTION: Manages the Player's personal Inventory menu. Procedurally 
+	             generates the UI, displays owned materials, and generates stat 
+	             cards for RNG-forged gear allowing custom loadout equipping.
 	================================================================================
 ]]
 
@@ -18,60 +18,69 @@ local playerGui = player:WaitForChild("PlayerGui")
 -- // NETWORKING \\ --
 local inventoryAction = ReplicatedStorage:WaitForChild("InventoryAction")
 local craftAction = ReplicatedStorage:WaitForChild("CraftAction") 
-
--- // UI REFERENCES \\ --
-local inventoryGui = playerGui:WaitForChild("InventoryGui")
-local openBtn = inventoryGui:WaitForChild("OpenInvBtn")
-local mainFrame = inventoryGui:WaitForChild("MainFrame")
-local gridFrame = mainFrame:WaitForChild("MaterialGrid")
-local tabContainer = mainFrame:WaitForChild("TabContainer")
-
-local materialsTab = tabContainer:WaitForChild("MaterialsTab")
-local armorTab = tabContainer:WaitForChild("ArmorTab")
+local closeMenusEvent = ReplicatedStorage:WaitForChild("CloseMenusEvent")
 
 local currentTab = "Materials"
 
 
--- // UI INITIALIZATION \\ --
+-- // PROCEDURAL UI SETUP \\ --
 
-openBtn.AnchorPoint = Vector2.new(0, 0.5)
-openBtn.Position = UDim2.new(0, 20, 0.5, -60)
+local inventoryGui = Instance.new("ScreenGui")
+inventoryGui.Name = "InventoryGui"
+inventoryGui.ResetOnSpawn = false
+inventoryGui.Parent = playerGui
+
+-- The Unified Sidebar Button (Top of the Stack)
+local openBtn = Instance.new("TextButton")
+openBtn.Name = "OpenInvBtn"
 openBtn.Size = UDim2.new(0, 150, 0, 50)
+openBtn.Position = UDim2.new(0, 20, 0.5, -60) 
+openBtn.AnchorPoint = Vector2.new(0, 0.5)
 openBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
-openBtn.Font = Enum.Font.GothamBlack
-openBtn.Text = "INVENTORY"
 openBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+openBtn.Font = Enum.Font.GothamBlack
 openBtn.TextScaled = true
-openBtn.BorderSizePixel = 0
+openBtn.Text = "INVENTORY"
+openBtn.Parent = inventoryGui
 
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0, 8)
+btnCorner.Parent = openBtn
+
+-- Main Frame
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 550, 0, 600)
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 mainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
-mainFrame.Size = UDim2.new(0, 550, 0, 600)
-mainFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
-mainFrame.BorderSizePixel = 0
+mainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 mainFrame.Visible = false 
+mainFrame.Parent = inventoryGui
 
-local mainCorner = mainFrame:FindFirstChild("UICorner")
-if not mainCorner then
-	mainCorner = Instance.new("UICorner")
-	mainCorner.Parent = mainFrame
-end
+local mainCorner = Instance.new("UICorner")
 mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.Parent = mainFrame
 
+-- Tabs Container
+local tabContainer = Instance.new("Frame")
+tabContainer.Name = "TabContainer"
 tabContainer.Size = UDim2.new(1, 0, 0, 50)
-tabContainer.Position = UDim2.new(0, 0, 0, 0)
 tabContainer.BackgroundTransparency = 1
-tabContainer.BorderSizePixel = 0
+tabContainer.Parent = mainFrame
 
+local materialsTab = Instance.new("TextButton")
+materialsTab.Name = "MaterialsTab"
 materialsTab.Size = UDim2.new(0.5, 0, 1, 0)
-materialsTab.Position = UDim2.new(0, 0, 0, 0)
 materialsTab.BackgroundColor3 = Color3.fromRGB(45, 45, 50) 
 materialsTab.Text = "MATERIALS"
 materialsTab.TextColor3 = Color3.fromRGB(255, 255, 255)
 materialsTab.Font = Enum.Font.GothamBold
 materialsTab.TextScaled = true
 materialsTab.BorderSizePixel = 0
+materialsTab.Parent = tabContainer
 
+local armorTab = Instance.new("TextButton")
+armorTab.Name = "ArmorTab"
 armorTab.Size = UDim2.new(0.5, 0, 1, 0)
 armorTab.Position = UDim2.new(0.5, 0, 0, 0)
 armorTab.BackgroundColor3 = Color3.fromRGB(35, 35, 40) 
@@ -80,30 +89,43 @@ armorTab.TextColor3 = Color3.fromRGB(200, 200, 200)
 armorTab.Font = Enum.Font.GothamBold
 armorTab.TextScaled = true
 armorTab.BorderSizePixel = 0
+armorTab.Parent = tabContainer
 
+-- Scrolling Grid for Items
+local gridFrame = Instance.new("ScrollingFrame")
+gridFrame.Name = "MaterialGrid"
 gridFrame.Size = UDim2.new(1, -20, 1, -70) 
 gridFrame.Position = UDim2.new(0, 10, 0, 60) 
-gridFrame.BackgroundTransparency = 1
+gridFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
 gridFrame.BorderSizePixel = 0
+gridFrame.ScrollBarThickness = 6
+gridFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+gridFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+gridFrame.Parent = mainFrame
 
-local corner = openBtn:FindFirstChild("UICorner")
-if not corner then
-	corner = Instance.new("UICorner")
-	corner.Parent = openBtn
-end
-corner.CornerRadius = UDim.new(0, 8)
+local gridCorner = Instance.new("UICorner")
+gridCorner.CornerRadius = UDim.new(0, 8)
+gridCorner.Parent = gridFrame
 
--- // UI LAYOUT SETUP \\ --
-local gridLayout = gridFrame:FindFirstChild("UIGridLayout")
-if not gridLayout then
-	gridLayout = Instance.new("UIGridLayout")
-	gridLayout.CellPadding = UDim2.new(0, 10, 0, 10)
-	gridLayout.Parent = gridFrame
-end
+local gridLayout = Instance.new("UIGridLayout")
+gridLayout.CellPadding = UDim2.new(0, 10, 0, 10)
+gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+gridLayout.Parent = gridFrame
+
+local gridPadding = Instance.new("UIPadding")
+gridPadding.PaddingTop = UDim.new(0, 10)
+gridPadding.Parent = gridFrame
+
+
+-- // WALKIE-TALKIE SYNC \\ --
+closeMenusEvent.Event:Connect(function(openedMenuName)
+	if openedMenuName ~= "Inventory" then
+		mainFrame.Visible = false
+	end
+end)
 
 
 -- // PROCEDURAL BUILDERS \\ --
-
 local refreshUI
 
 local function renderMaterial(matName, amount)
@@ -112,6 +134,10 @@ local function renderMaterial(matName, amount)
 	local frame = Instance.new("Frame")
 	frame.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
 	frame.Parent = gridFrame
+	
+	local fCorner = Instance.new("UICorner")
+	fCorner.CornerRadius = UDim.new(0, 8)
+	fCorner.Parent = frame
 
 	local title = Instance.new("TextLabel")
 	title.Size = UDim2.new(1, 0, 0.4, 0)
@@ -133,11 +159,14 @@ local function renderMaterial(matName, amount)
 	count.Parent = frame
 end
 
-
 local function renderGearCard(uniqueId, itemData, isEquipped)
 	local frame = Instance.new("Frame")
 	frame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 	frame.Parent = gridFrame
+	
+	local fCorner = Instance.new("UICorner")
+	fCorner.CornerRadius = UDim.new(0, 8)
+	fCorner.Parent = frame
 
 	local borderColor = (itemData.Category == "Weapon") and Color3.fromRGB(200, 50, 50) or Color3.fromRGB(50, 150, 255)
 	local uiStroke = Instance.new("UIStroke")
@@ -160,7 +189,7 @@ local function renderGearCard(uniqueId, itemData, isEquipped)
 	stats.BackgroundTransparency = 1
 	stats.Text = "HP: +" .. (itemData.HealthBoost or 0) .. "\nDMG: +" .. (itemData.DamageBoost or 0) .. "\nSTM: +" .. (itemData.StaminaBoost or 0)
 	stats.TextColor3 = Color3.fromRGB(150, 255, 150)
-	stats.Font = Enum.Font.GothamSemibold
+	stats.Font = Enum.Font.GothamMedium
 	stats.TextScaled = true
 	stats.Parent = frame
 
@@ -168,9 +197,12 @@ local function renderGearCard(uniqueId, itemData, isEquipped)
 	equipBtn.Size = UDim2.new(0.8, 0, 0.25, 0)
 	equipBtn.Position = UDim2.new(0.1, 0, 0.7, 0)
 	
-	-- Change the button color and text if they are currently wearing it
+	local btnCorner = Instance.new("UICorner")
+	btnCorner.CornerRadius = UDim.new(0, 6)
+	btnCorner.Parent = equipBtn
+	
 	if isEquipped then
-		equipBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50) -- Red for Unequip
+		equipBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50) 
 		equipBtn.Text = "UNEQUIP"
 	else
 		equipBtn.BackgroundColor3 = borderColor
@@ -186,17 +218,12 @@ local function renderGearCard(uniqueId, itemData, isEquipped)
 		equipBtn.Text = "..."
 		local slotToEquip = itemData.Slot or "Chestplate"
 		
-		-- Toggle between Equipping and Unequipping based on the current state
 		if isEquipped then
-			local success, msg = craftAction:InvokeServer("UnequipArmor", uniqueId, slotToEquip)
-			if success then
-				refreshUI() -- Reload the UI instantly to turn the button back to Equip
-			end
+			local success = craftAction:InvokeServer("UnequipArmor", uniqueId, slotToEquip)
+			if success then refreshUI() end
 		else
-			local success, msg = craftAction:InvokeServer("EquipArmor", uniqueId, slotToEquip)
-			if success then
-				refreshUI() -- Reload the UI instantly to turn the button red
-			end
+			local success = craftAction:InvokeServer("EquipArmor", uniqueId, slotToEquip)
+			if success then refreshUI() end
 		end
 	end)
 end
@@ -223,7 +250,6 @@ function refreshUI()
 		
 		if data.UnlockedWeapons then
 			for uniqueId, itemData in pairs(data.UnlockedWeapons) do
-				-- Check if this specific weapon is equipped
 				local isEquipped = (data.EquippedWeapon == uniqueId)
 				renderGearCard(uniqueId, itemData, isEquipped)
 			end
@@ -231,9 +257,8 @@ function refreshUI()
 		
 		if data.UnlockedArmor then
 			for uniqueId, itemData in pairs(data.UnlockedArmor) do
-				-- Loop through all 4 armor slots to see if they are wearing this piece
 				local isEquipped = false
-				for slotName, equippedId in pairs(data.EquippedArmor) do
+				for _, equippedId in pairs(data.EquippedArmor) do
 					if equippedId == uniqueId then
 						isEquipped = true
 						break
@@ -249,17 +274,26 @@ end
 
 materialsTab.Activated:Connect(function()
 	currentTab = "Materials"
+	materialsTab.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+	armorTab.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+	materialsTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+	armorTab.TextColor3 = Color3.fromRGB(200, 200, 200)
 	refreshUI()
 end)
 
 armorTab.Activated:Connect(function()
 	currentTab = "Armor"
+	armorTab.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+	materialsTab.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+	armorTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+	materialsTab.TextColor3 = Color3.fromRGB(200, 200, 200)
 	refreshUI()
 end)
 
 openBtn.Activated:Connect(function()
 	mainFrame.Visible = not mainFrame.Visible
 	if mainFrame.Visible then
+		closeMenusEvent:Fire("Inventory")
 		refreshUI()
 	end
 end)

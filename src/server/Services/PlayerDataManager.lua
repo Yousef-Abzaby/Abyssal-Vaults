@@ -27,6 +27,7 @@ PlayerDataManager.OnDataLoaded = Instance.new("BindableEvent")
 local ProfileTemplate = {
 	Cash = 0,
 	Rebirths = 0,
+	Race = "Human",
 	VoidCrystals = 0,
 	-- Added the Refined variants to the schema
 	Materials = { 
