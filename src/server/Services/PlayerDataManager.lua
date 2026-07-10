@@ -28,16 +28,26 @@ local ProfileTemplate = {
 	Cash = 0,
 	Rebirths = 0,
 	VoidCrystals = 0,
-	Materials = { Coal = 0, Iron = 0, Gold = 0, Emerald = 0, Ruby = 0, Sapphire = 0, Diamond = 0 }, 
+	-- Added the Refined variants to the schema
+	Materials = { 
+		Coal = 0, Iron = 0, Gold = 0, Emerald = 0, Ruby = 0, Sapphire = 0, Diamond = 0,
+		Refined_Coal = 0, Refined_Iron = 0, Refined_Gold = 0, Refined_Emerald = 0, 
+		Refined_Ruby = 0, Refined_Sapphire = 0, Refined_Diamond = 0 
+	}, 
 	SwordLevel = 0,
     
+	-- These are now dictionaries that will store tables of custom stats, not just true/false
 	UnlockedArmor = {}, 
+	UnlockedWeapons = {},
+	
+	-- Stores the Unique ID of the specific RNG item they equipped
 	EquippedArmor = {
 		Helmet = nil,     
 		Chestplate = nil,
 		Leggings = nil,
 		Boots = nil
 	},
+	EquippedWeapon = nil,
     
 	Achievements = {},
 	UnlockedPads = {}, 
@@ -47,9 +57,7 @@ local ProfileTemplate = {
 }
 
 -- Initialize the ProfileStore. 
--- IMPORTANT: If you ever make destructive changes to your data structure, 
--- you can change the string "AbyssalVaultsData_v3" to "v4" to wipe all player data safely.
-local ProfileStore = ProfileService.GetProfileStore("AbyssalVaultsData_v3", ProfileTemplate)
+local ProfileStore = ProfileService.GetProfileStore("AbyssalVaultsData_v4", ProfileTemplate)
 local Profiles = {}
 
 
@@ -99,22 +107,39 @@ end
 
 -- // INVENTORY MANAGEMENT: ARMOR & MATERIALS \\ --
 
-function PlayerDataManager.UnlockArmor(player, materialName, pieceName)
+local HttpService = game:GetService("HttpService")
+
+function PlayerDataManager.SaveForgedItem(player, itemData)
 	local profile = Profiles[player]
 	if profile then
-		local armorId = materialName .. "_" .. pieceName
-		profile.Data.UnlockedArmor[armorId] = true
+		-- Generate a totally unique string (e.g., "7A9B2-4F1C...") so they can own 
+		-- multiple helmets with completely different stats!
+		local uniqueId = HttpService:GenerateGUID(false)
+		
+		if itemData.Category == "Armor" then
+			profile.Data.UnlockedArmor[uniqueId] = itemData
+		elseif itemData.Category == "Weapon" then
+			profile.Data.UnlockedWeapons[uniqueId] = itemData
+		end
+		
+		return uniqueId
 	end
+	return nil
 end
 
-function PlayerDataManager.EquipArmor(player, materialName, pieceName)
+function PlayerDataManager.EquipArmor(player, uniqueId, pieceName)
 	local profile = Profiles[player]
 	if profile then
-		local armorId = materialName .. "_" .. pieceName
-		-- Security: Ensure the player actually owns the item before equipping
-		if profile.Data.UnlockedArmor[armorId] then
-			profile.Data.EquippedArmor[pieceName] = materialName
-			return true, "Equipped!"
+		if pieceName == "Weapon" then
+			if profile.Data.UnlockedWeapons[uniqueId] then
+				profile.Data.EquippedWeapon = uniqueId
+				return true, "Weapon Equipped!"
+			end
+		else
+			if profile.Data.UnlockedArmor[uniqueId] then
+				profile.Data.EquippedArmor[pieceName] = uniqueId
+				return true, "Equipped!"
+			end
 		end
 	end
 	return false, "You don't own this!"
@@ -123,9 +148,16 @@ end
 function PlayerDataManager.UnequipArmor(player, pieceName)
 	local profile = Profiles[player]
 	if profile then
-		if profile.Data.EquippedArmor[pieceName] then
-			profile.Data.EquippedArmor[pieceName] = nil 
-			return true, "Unequipped!"
+		if pieceName == "Weapon" then
+			if profile.Data.EquippedWeapon then
+				profile.Data.EquippedWeapon = nil
+				return true, "Weapon Unequipped!"
+			end
+		else
+			if profile.Data.EquippedArmor[pieceName] then
+				profile.Data.EquippedArmor[pieceName] = nil 
+				return true, "Unequipped!"
+			end
 		end
 	end
 	return false, "Nothing to unequip!"
@@ -144,6 +176,28 @@ function PlayerDataManager.GetMaterials(player)
 		return profile.Data.Materials
 	end
 	return nil
+end
+
+-- Safely deducts a dictionary of materials. 
+-- Returns false if the player tries to exploit by forging with materials they don't have.
+function PlayerDataManager.SpendMaterials(player, recipeTable)
+	local profile = Profiles[player]
+	if not profile then return false end
+	
+	-- 1. Security Check: Verify they have enough of EVERYTHING first
+	for matName, costAmount in pairs(recipeTable) do
+		local owned = profile.Data.Materials[matName] or 0
+		if owned < costAmount then
+			return false 
+		end
+	end
+	
+	-- 2. Transaction: Deduct the materials
+	for matName, costAmount in pairs(recipeTable) do
+		profile.Data.Materials[matName] -= costAmount
+	end
+	
+	return true
 end
 
 

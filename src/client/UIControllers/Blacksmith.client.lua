@@ -1,10 +1,9 @@
 --[[
 	================================================================================
 	FILE: BlacksmithController.client.lua
-	DESCRIPTION: Manages the client-side interactions for the Blacksmith Forge.
-	             Handles proximity prompt detection, procedural UI generation for 
-	             craftable items, and two-way communication with the server to 
-	             verify crafting transactions.
+	DESCRIPTION: Manages the Blacksmith NPC interactions for the Advanced Forge.
+	             Procedurally generates material sliders for RNG crafting and 
+	             handles the Refinery system for upgrading raw materials.
 	================================================================================
 ]]
 
@@ -12,9 +11,11 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
 
 -- // ENVIRONMENT VARIABLES \\ --
 local player = Players.LocalPlayer
+local mouse = player:GetMouse()
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- // UI REFERENCES \\ --
@@ -23,150 +24,413 @@ local mainFrame = gui:WaitForChild("MainFrame")
 local closeBtn = mainFrame:WaitForChild("CloseBtn")
 local craftingList = mainFrame:WaitForChild("CraftingList")
 
--- // WORLD REFERENCES \\ --
--- Grabs the physical NPC from the workspace to bind the interaction prompt
+local tabContainer = mainFrame:WaitForChild("TabContainer") 
+local forgeTab = tabContainer:WaitForChild("ForgeTab")
+local refineTab = tabContainer:WaitForChild("RefineTab")
+
 local blacksmithNPC = Workspace:WaitForChild("BlacksmithNPC")
 local prompt = blacksmithNPC:WaitForChild("ProximityPrompt", 10) 
 
 -- // NETWORKING \\ --
--- We use a RemoteFunction (InvokeServer) instead of a RemoteEvent because the client 
--- needs to wait for the server to calculate if the player actually has enough 
--- materials before updating the UI button to green or red.
-local craftAction = ReplicatedStorage:WaitForChild("CraftAction")
+local advancedCraft = ReplicatedStorage:WaitForChild("AdvancedCraftAction")
+local inventoryAction = ReplicatedStorage:WaitForChild("InventoryAction") 
+local CraftingDictionary = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CraftingDictionary"))
 
--- // CONSTANTS & ECONOMY DATA \\ --
--- These must perfectly mirror the server's economy data to ensure the UI displays 
--- the correct costs before the player attempts to buy them.
-local ARMOR_COSTS = {
-	Helmet = 5,
-	Chestplate = 8,
-	Leggings = 7,
-	Boots = 4
-}
-local MATERIALS = {"Coal", "Iron", "Gold", "Emerald", "Ruby", "Sapphire", "Diamond"}
+-- // STATE TRACKING \\ --
+local currentTab = "Forge"
+local currentForgeRecipe = {} 
 
-
--- // UI INITIALIZATION & FORMATTING \\ --
-
---[[
-	Auto-formats the core UI constraints upon script load. 
-	This guarantees the menu will always render perfectly centered and sized, 
-	even if you accidentally dragged it off-screen or resized it while working in Studio.
-]]
-mainFrame.Size = UDim2.new(0, 400, 0, 500)
+-- // UI INITIALIZATION \\ --
+mainFrame.Size = UDim2.new(0, 450, 0, 550)
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 mainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+mainFrame.Visible = false
 
 closeBtn.Size = UDim2.new(1, 0, 0, 40)
-closeBtn.Text = "Close Forge"
+closeBtn.Text = "Leave Anvil"
 closeBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 
-craftingList.Size = UDim2.new(1, 0, 1, -40)
-craftingList.Position = UDim2.new(0, 0, 0, 40)
+craftingList.Size = UDim2.new(1, 0, 1, -80)
+craftingList.Position = UDim2.new(0, 0, 0, 80)
 craftingList.BackgroundTransparency = 1
-
--- AutomaticSize allows the ScrollingFrame to infinitely expand downwards 
--- based on how many items we procedurally inject into it.
 craftingList.CanvasSize = UDim2.new(0, 0, 0, 0) 
 craftingList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 
+-- // FORMAT THE TAB NAVIGATION \\ --
+tabContainer.Size = UDim2.new(1, 0, 0, 40)
+tabContainer.Position = UDim2.new(0, 0, 0, 40)
+tabContainer.BackgroundTransparency = 1
+tabContainer.BorderSizePixel = 0
+
+forgeTab.Size = UDim2.new(0.5, 0, 1, 0)
+forgeTab.Position = UDim2.new(0, 0, 0, 0)
+forgeTab.BackgroundColor3 = Color3.fromRGB(45, 45, 50) 
+forgeTab.Text = "FORGE"
+forgeTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+forgeTab.Font = Enum.Font.GothamBold
+forgeTab.TextScaled = true
+forgeTab.BorderSizePixel = 0
+
+refineTab.Size = UDim2.new(0.5, 0, 1, 0)
+refineTab.Position = UDim2.new(0.5, 0, 0, 0)
+refineTab.BackgroundColor3 = Color3.fromRGB(35, 35, 40) 
+refineTab.Text = "REFINE"
+refineTab.TextColor3 = Color3.fromRGB(200, 200, 200)
+refineTab.Font = Enum.Font.GothamBold
+refineTab.TextScaled = true
+refineTab.BorderSizePixel = 0
+
 local listLayout = Instance.new("UIListLayout")
 listLayout.Parent = craftingList
-listLayout.Padding = UDim.new(0, 5)
+listLayout.Padding = UDim.new(0, 10)
 listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
 
--- // CORE LOGIC \\ --
+-- // PROCEDURAL BUILDERS \\ --
 
---[[
-	Procedurally generates the entire shop inventory.
-	Instead of manually creating 28 different buttons (4 armor pieces * 7 materials),
-	this loop mathematically builds them all at runtime and wires up their events.
-]]
-local function buildCraftingMenu()
-	-- 1. Flush old data to prevent duplication
-	for _, child in ipairs(craftingList:GetChildren()) do
-		if child:IsA("Frame") then child:Destroy() end
+local function createSlider(matName, maxAmount)
+	if maxAmount <= 0 then return end
+	currentForgeRecipe[matName] = 0
+
+	local container = Instance.new("Frame")
+	container.Size = UDim2.new(0.9, 0, 0, 60)
+	container.BackgroundTransparency = 1
+	container.Parent = craftingList
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(0.4, 0, 0.4, 0)
+	title.BackgroundTransparency = 1
+	title.Text = matName
+	title.TextColor3 = Color3.fromRGB(200, 200, 200)
+	title.Font = Enum.Font.GothamBold
+	title.TextScaled = true
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = container
+
+	local countDisplay = Instance.new("TextLabel")
+	countDisplay.Size = UDim2.new(0.6, 0, 0.4, 0)
+	countDisplay.Position = UDim2.new(0.4, 0, 0, 0)
+	countDisplay.BackgroundTransparency = 1
+	countDisplay.Text = "0 / " .. maxAmount
+	countDisplay.TextColor3 = Color3.fromRGB(255, 215, 0)
+	countDisplay.Font = Enum.Font.GothamBlack
+	countDisplay.TextScaled = true
+	countDisplay.TextXAlignment = Enum.TextXAlignment.Right
+	countDisplay.Parent = container
+
+	local sliderTrack = Instance.new("Frame")
+	sliderTrack.Size = UDim2.new(1, 0, 0.2, 0)
+	sliderTrack.Position = UDim2.new(0, 0, 0.6, 0)
+	sliderTrack.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+	sliderTrack.BorderSizePixel = 0
+	sliderTrack.Parent = container
+
+	local sliderFill = Instance.new("Frame")
+	sliderFill.Size = UDim2.new(0, 0, 1, 0)
+	sliderFill.BackgroundColor3 = Color3.fromRGB(255, 150, 0) 
+	sliderFill.BorderSizePixel = 0
+	sliderFill.Parent = sliderTrack
+
+	local dragButton = Instance.new("TextButton")
+	dragButton.Size = UDim2.new(1, 0, 3, 0)
+	dragButton.Position = UDim2.new(0, 0, -1, 0)
+	dragButton.BackgroundTransparency = 1
+	dragButton.Text = ""
+	dragButton.Parent = sliderTrack
+
+	local isDragging = false
+
+	local function updateSlider()
+		if not isDragging then return end
+		local relativeX = mouse.X - sliderTrack.AbsolutePosition.X
+		local percentage = math.clamp(relativeX / sliderTrack.AbsoluteSize.X, 0, 1)
+		
+		sliderFill.Size = UDim2.new(percentage, 0, 1, 0)
+		
+		local selectedAmount = math.floor(percentage * maxAmount)
+		currentForgeRecipe[matName] = selectedAmount
+		countDisplay.Text = selectedAmount .. " / " .. maxAmount
+
+		if _G.UpdateForgePrediction then _G.UpdateForgePrediction() end
 	end
 
-	-- 2. Matrix Iteration (Materials x Armor Types)
-	for _, matName in ipairs(MATERIALS) do
-		for pieceName, cost in pairs(ARMOR_COSTS) do
+	dragButton.MouseButton1Down:Connect(function()
+		isDragging = true
+		updateSlider()
+	end)
 
-			-- Construct the backing frame
-			local itemFrame = Instance.new("Frame")
-			itemFrame.Size = UDim2.new(0.9, 0, 0, 60)
-			itemFrame.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
-
-			-- Construct the data label
-			local infoLabel = Instance.new("TextLabel")
-			infoLabel.Size = UDim2.new(0.6, 0, 1, 0)
-			infoLabel.BackgroundTransparency = 1
-			infoLabel.Text = matName .. " " .. pieceName .. "\nCost: " .. cost .. " " .. matName
-			infoLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-			infoLabel.Font = Enum.Font.GothamBold
-			infoLabel.TextScaled = true
-			infoLabel.Parent = itemFrame
-
-			-- Construct the interactable button
-			local craftBtn = Instance.new("TextButton")
-			craftBtn.Size = UDim2.new(0.35, 0, 0.8, 0)
-			craftBtn.Position = UDim2.new(0.6, 0, 0.1, 0)
-			craftBtn.BackgroundColor3 = Color3.fromRGB(255, 150, 0) -- Forge Orange Theme
-			craftBtn.Text = "Craft"
-			craftBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-			craftBtn.Font = Enum.Font.GothamBlack
-			craftBtn.TextScaled = true
-			craftBtn.Parent = itemFrame
-
-			itemFrame.Parent = craftingList
-
-			-- 3. Bind the local button logic
-			craftBtn.Activated:Connect(function()
-				-- Provide immediate visual feedback that the request is processing
-				craftBtn.Text = "..."
-				
-				-- Yield and wait for the server's economy validation
-				local success, msg = craftAction:InvokeServer("CraftArmor", matName, pieceName)
-
-				if success then
-					craftBtn.BackgroundColor3 = Color3.fromRGB(50, 200, 50) -- Success Green
-					craftBtn.Text = "Crafted!"
-				else
-					craftBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50) -- Error Red
-					craftBtn.Text = msg -- Displays specific failure reason (e.g., "Need 5 Coal!")
-				end
-
-				-- Reset the button state after a brief delay
-				task.wait(1.5)
-				craftBtn.BackgroundColor3 = Color3.fromRGB(255, 150, 0)
-				craftBtn.Text = "Craft"
-			end)
-
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			isDragging = false
 		end
-	end
-end
+	end)
 
--- Execute the build sequence once when the player joins
-buildCraftingMenu()
-
-
--- // EVENT CONNECTIONS \\ --
-
--- Bind world interaction (NPC ProximityPrompt) to UI visibility
-if prompt then
-	prompt.Triggered:Connect(function(triggeringPlayer)
-		-- Safety check: Ensure the prompt was triggered by THIS specific local player
-		if triggeringPlayer == player then
-			mainFrame.Visible = true
+	UserInputService.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement then
+			updateSlider()
 		end
 	end)
 end
 
--- Bind UI dismissal
+local function createRefineButton(matName, amount)
+	if amount <= 0 then return end 
+
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0.9, 0, 0, 50)
+	frame.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+	frame.Parent = craftingList
+
+	local info = Instance.new("TextLabel")
+	info.Size = UDim2.new(0.6, 0, 1, 0)
+	info.BackgroundTransparency = 1
+	info.Text = matName .. " (Owned: " .. amount .. ")\nCost: 10 = 1 Refined"
+	info.TextColor3 = Color3.fromRGB(255, 255, 255)
+	info.Font = Enum.Font.GothamBold
+	info.TextScaled = true
+	info.Parent = frame
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0.35, 0, 0.8, 0)
+	btn.Position = UDim2.new(0.6, 0, 0.1, 0)
+	btn.BackgroundColor3 = Color3.fromRGB(50, 150, 255) 
+	btn.Text = "Refine"
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamBlack
+	btn.TextScaled = true
+	btn.Parent = frame
+
+	btn.Activated:Connect(function()
+		if amount < 10 then
+			btn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+			btn.Text = "Need 10!"
+			task.wait(1)
+			btn.Text = "Refine"
+			btn.BackgroundColor3 = Color3.fromRGB(50, 150, 255)
+			return
+		end
+		
+		btn.Text = "..."
+		local payload = { Material = matName, Amount = 10 }
+		local success, msg = advancedCraft:InvokeServer("Refine", payload)
+		
+		if success then
+			btn.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+			btn.Text = "Success!"
+			task.wait(0.5)
+			refreshBlacksmithUI() 
+		else
+			btn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+			btn.Text = "Failed"
+			task.wait(1)
+			btn.Text = "Refine"
+			btn.BackgroundColor3 = Color3.fromRGB(50, 150, 255)
+		end
+	end)
+end
+
+
+-- // CORE LOGIC \\ --
+
+function refreshBlacksmithUI()
+	local data = inventoryAction:InvokeServer("GetData")
+	if not data then return end
+	
+	for _, child in ipairs(craftingList:GetChildren()) do
+		if child:IsA("Frame") or child:IsA("TextButton") then child:Destroy() end
+	end
+	
+	if currentTab == "Forge" then
+		currentForgeRecipe = {}
+		
+		-- // THE PREDICTION TRACKER \\ --
+		local predictionContainer = Instance.new("Frame")
+		predictionContainer.Size = UDim2.new(0.9, 0, 0, 60)
+		predictionContainer.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+		predictionContainer.BorderSizePixel = 0
+		predictionContainer.Parent = craftingList
+
+		local predictionLabel = Instance.new("TextLabel")
+		predictionLabel.Size = UDim2.new(1, 0, 1, 0)
+		predictionLabel.BackgroundTransparency = 1
+		predictionLabel.Text = "Add materials to calculate odds..."
+		predictionLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+		predictionLabel.Font = Enum.Font.GothamSemibold
+		predictionLabel.TextScaled = true
+		predictionLabel.Parent = predictionContainer
+
+		local function updatePredictionUI()
+			local totalItems = 0
+			local totalStability = 0
+
+			for matName, amount in pairs(currentForgeRecipe) do
+				if amount > 0 then
+					local isRefined = string.match(matName, "Refined_")
+					local coreMaterial = string.gsub(matName, "Refined_", "")
+					local matData = CraftingDictionary.Materials[coreMaterial]
+
+					if matData then
+						local stabMult = isRefined and CraftingDictionary.REFINED_MULTIPLIER.StabilityBoost or 1
+						totalStability += (matData.Stability * stabMult * amount)
+						totalItems += amount
+					end
+				end
+			end
+
+			if totalItems == 0 then
+				predictionLabel.Text = "Add materials to calculate odds..."
+				predictionLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+				return
+			end
+
+			local averageStability = totalStability / totalItems
+			local minRoll = math.clamp(averageStability * 0.5, 0.1, 1.2)
+			local maxRoll = math.clamp(1.0 + (1.0 - averageStability), 1.1, 2.5)
+
+			if averageStability < 0.4 then
+				predictionLabel.TextColor3 = Color3.fromRGB(255, 100, 100) 
+			elseif averageStability > 0.8 then
+				predictionLabel.TextColor3 = Color3.fromRGB(100, 255, 100) 
+			else
+				predictionLabel.TextColor3 = Color3.fromRGB(255, 200, 50)  
+			end
+
+			predictionLabel.Text = string.format("Expected Quality Range:\n%.2fx — %.2fx", minRoll, maxRoll)
+		end
+
+		_G.UpdateForgePrediction = updatePredictionUI
+
+		-- 1. Build Sliders
+		for matName, amount in pairs(data.Materials) do
+			createSlider(matName, amount)
+		end
+		
+		-- 2. Build Slot Selector
+		local selectedArmorSlot = "Helmet" 
+		
+		local slotContainer = Instance.new("Frame")
+		slotContainer.Size = UDim2.new(0.9, 0, 0, 40)
+		slotContainer.BackgroundTransparency = 1
+		slotContainer.Parent = craftingList
+		
+		local slots = {"Helmet", "Chestplate", "Leggings", "Boots"}
+		local slotButtons = {}
+		
+		for i, slotName in ipairs(slots) do
+			local btn = Instance.new("TextButton")
+			btn.Size = UDim2.new(0.23, 0, 1, 0)
+			btn.Position = UDim2.new((i-1) * 0.25, 0, 0, 0) 
+			btn.BackgroundColor3 = (slotName == selectedArmorSlot) and Color3.fromRGB(50, 150, 255) or Color3.fromRGB(40, 40, 45)
+			btn.Text = slotName
+			btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+			btn.Font = Enum.Font.GothamBold
+			btn.TextScaled = true
+			btn.Parent = slotContainer
+			
+			btn.Activated:Connect(function()
+				selectedArmorSlot = slotName
+				for _, otherBtn in ipairs(slotButtons) do
+					otherBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
+				end
+				btn.BackgroundColor3 = Color3.fromRGB(50, 150, 255)
+			end)
+			table.insert(slotButtons, btn)
+		end
+
+		-- 3. Build Forge Buttons
+		local buttonContainer = Instance.new("Frame")
+		buttonContainer.Size = UDim2.new(0.9, 0, 0, 60)
+		buttonContainer.BackgroundTransparency = 1
+		buttonContainer.Parent = craftingList
+
+		local forgeArmorBtn = Instance.new("TextButton")
+		forgeArmorBtn.Size = UDim2.new(0.48, 0, 1, 0)
+		forgeArmorBtn.BackgroundColor3 = Color3.fromRGB(255, 100, 50)
+		forgeArmorBtn.Text = "FORGE ARMOR"
+		forgeArmorBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		forgeArmorBtn.Font = Enum.Font.GothamBlack
+		forgeArmorBtn.TextScaled = true
+		forgeArmorBtn.Parent = buttonContainer
+
+		local forgeWeaponBtn = Instance.new("TextButton")
+		forgeWeaponBtn.Size = UDim2.new(0.48, 0, 1, 0)
+		forgeWeaponBtn.Position = UDim2.new(0.52, 0, 0, 0)
+		forgeWeaponBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50) 
+		forgeWeaponBtn.Text = "FORGE WEAPON"
+		forgeWeaponBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		forgeWeaponBtn.Font = Enum.Font.GothamBlack
+		forgeWeaponBtn.TextScaled = true
+		forgeWeaponBtn.Parent = buttonContainer
+		
+		local function handleForge(category, btn, defaultColor)
+			-- Verify minimum material requirements first!
+			local totalMats = 0
+			for _, amount in pairs(currentForgeRecipe) do totalMats += amount end
+			
+			local minReq = CraftingDictionary.MINIMUM_FORGE_AMOUNT or 20
+			if totalMats < minReq then
+				btn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+				btn.Text = "Need " .. minReq .. "+ Mats!"
+				task.wait(1.5)
+				btn.BackgroundColor3 = defaultColor
+				btn.Text = "FORGE " .. string.upper(category)
+				return
+			end
+
+			local activeSlot = (category == "Weapon") and "Weapon" or selectedArmorSlot
+			local payload = { Category = category, Slot = activeSlot, Materials = currentForgeRecipe }
+			
+			local success, result = advancedCraft:InvokeServer("Forge", payload)
+
+			if success then
+				btn.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+				btn.Text = "FORGED! Quality: " .. result.QualityRoll
+				task.wait(1.5)
+				refreshBlacksmithUI()
+			else
+				btn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+				btn.Text = result or "Failed!"
+				task.wait(1.5)
+				btn.BackgroundColor3 = defaultColor
+				btn.Text = "FORGE " .. string.upper(category)
+			end
+		end
+
+		forgeArmorBtn.Activated:Connect(function() handleForge("Armor", forgeArmorBtn, Color3.fromRGB(255, 100, 50)) end)
+		forgeWeaponBtn.Activated:Connect(function() handleForge("Weapon", forgeWeaponBtn, Color3.fromRGB(200, 50, 50)) end)
+		
+	elseif currentTab == "Refine" then
+		for matName, amount in pairs(data.Materials) do
+			if not string.match(matName, "Refined_") then
+				createRefineButton(matName, amount)
+			end
+		end
+	end
+end
+
+-- // EVENT CONNECTIONS \\ --
+
+forgeTab.Activated:Connect(function()
+	currentTab = "Forge"
+	refreshBlacksmithUI()
+end)
+
+refineTab.Activated:Connect(function()
+	currentTab = "Refine"
+	refreshBlacksmithUI()
+end)
+
+if prompt then
+	prompt.Triggered:Connect(function(triggeringPlayer)
+		if triggeringPlayer == player then
+			mainFrame.Visible = true
+			refreshBlacksmithUI() 
+		end
+	end)
+end
+
 closeBtn.Activated:Connect(function()
 	mainFrame.Visible = false
 end)

@@ -28,7 +28,8 @@ local RebirthManager    = require(Services:WaitForChild("RebirthManager"))
 local PetManager        = require(Services:WaitForChild("PetManager"))
 local VaultManager      = require(Services:WaitForChild("VaultManager"))
 local CraftingManager   = require(Services:WaitForChild("CraftingManager"))
-local TeleportManager = require(Services:WaitForChild("TeleportManager"))
+local TeleportManager   = require(Services:WaitForChild("TeleportManager"))
+local ForgeManager      = require(Services:WaitForChild("ForgeManager"))
 
 -- ==========================================
 -- PHASE 2: SYSTEM INITIALIZATION
@@ -43,6 +44,7 @@ PlayerDataManager.Init()
 VaultManager.Init()
 CraftingManager.Init()
 TeleportManager.Init()
+ForgeManager.Init()
 
 -- ==========================================
 -- PHASE 3: GLOBAL EVENT ROUTING
