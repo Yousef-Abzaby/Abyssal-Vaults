@@ -132,7 +132,7 @@ end
 -- // EVENT CONNECTIONS \\ --
 
 -- Bind the toggle logic to the open button
-openButton.MouseButton1Click:Connect(function()
+openButton.Activated:Connect(function()
 	mainPanel.Visible = not mainPanel.Visible
 
 	-- Only execute the expensive data fetch and UI rebuild if the panel is opening.

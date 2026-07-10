@@ -217,3 +217,5 @@ openBtn.Activated:Connect(function()
 		refreshUI()
 	end
 end)
+
+print("INVENTORY SCRIPT FULLY LOADED!")

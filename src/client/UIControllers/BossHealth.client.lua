@@ -89,3 +89,36 @@ RunService.RenderStepped:Connect(function()
 		lastKnownHealth = -1
 	end
 end)
+
+-- // ARENA VISIBILITY LOGIC \\ --
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local Players = game:GetService("Players")
+
+local player = Players.LocalPlayer
+
+-- Locate the center of the arena using the spawn node we created earlier
+local teleportNodes = Workspace:WaitForChild("TeleportNodes")
+local arenaCenter = teleportNodes:WaitForChild("ArenaSpawnLocation")
+
+-- Since your arena is 400x400 studs, a radius of 250 safely covers the entire floor
+local ARENA_RADIUS = 250 
+
+-- A RenderStepped loop runs every single frame to check the player's location
+RunService.RenderStepped:Connect(function()
+	local character = player.Character
+	
+	if character and character:FindFirstChild("HumanoidRootPart") then
+		local rootPart = character.HumanoidRootPart
+		
+		-- Calculate the distance between the player and the Arena Spawn
+		local distance = (rootPart.Position - arenaCenter.Position).Magnitude
+		
+		-- Assuming your main UI reference is named 'gui' or 'bossGui'
+		if distance <= ARENA_RADIUS then
+			gui.Enabled = true
+		else
+			gui.Enabled = false
+		end
+	end
+end)
