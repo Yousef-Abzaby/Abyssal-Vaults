@@ -17,6 +17,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 -- Relative path requires to access other Server Services
 local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
 local PetManager = require(script.Parent:WaitForChild("PetManager"))
+local QuestManager = require(game.ServerScriptService.Server.Services:WaitForChild("QuestManager"))
 
 local EconomyManager = {}
 
@@ -110,7 +111,8 @@ local function StartDropLoop(extractor, player)
                         
 						-- Dispatch visual UI alert to the client
 						ReplicatedStorage.GoldenOreAlert:FireClient(player, finalPayout, "Gold")
-                        
+                        -- Add 1 point to the mining quest
+						QuestManager.AddProgress(player, "MineSpecialOres", 1)
 						drop:Destroy()
 					end
 				end)
@@ -141,6 +143,8 @@ local function StartDropLoop(extractor, player)
 					if clickingPlayer == player then
 						PlayerDataManager.AddMaterial(player, tierName, 2)
 						ReplicatedStorage.GoldenOreAlert:FireClient(player, 2, tierName)
+						-- Add 1 point to the mining quest
+						QuestManager.AddProgress(player, "MineSpecialOres", 1)
 						drop:Destroy()
 					end
 				end)

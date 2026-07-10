@@ -16,6 +16,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 -- Relative path to the data manager for issuing the premium currency reward
 local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
+local QuestManager = require(game.ServerScriptService.Server.Services:WaitForChild("QuestManager"))
 
 local VaultManager = {}
 
@@ -125,12 +126,15 @@ local function StartVaultLoop()
 					vaultEvent:FireAllClients("Progress", player.Name, captureProgress, CAPTURE_TIME)
                     
 					-- Check for Win Condition
+					-- Check for Win Condition
 					if captureProgress >= CAPTURE_TIME then
 						vaultActive = false
 						
 						-- Developer Note: Passing a negative number to "Spend" is a clever 
 						-- shortcut to add premium currency without writing a separate function!
 						PlayerDataManager.SpendVoidCrystals(player, -VAULT_REWARD) 
+						
+						QuestManager.AddProgress(player, "CaptureVault", 1)
 						
 						vaultEvent:FireAllClients("Winner", player.Name, VAULT_REWARD)
 						print("[VaultManager] " .. player.Name .. " captured the Vault!")

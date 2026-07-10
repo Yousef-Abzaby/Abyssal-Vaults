@@ -29,7 +29,10 @@ local ProfileTemplate = {
 	Rebirths = 0,
 	Race = "Human",
 	VoidCrystals = 0,
-	-- Added the Refined variants to the schema
+	DailyStreak = 1,
+	LastClaimTime = 0,
+	QuestDay = 0, 
+	DailyQuests = {},
 	Materials = { 
 		Coal = 0, Iron = 0, Gold = 0, Emerald = 0, Ruby = 0, Sapphire = 0, Diamond = 0,
 		Refined_Coal = 0, Refined_Iron = 0, Refined_Gold = 0, Refined_Emerald = 0, 

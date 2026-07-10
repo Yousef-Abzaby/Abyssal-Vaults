@@ -30,7 +30,9 @@ local VaultManager      = require(Services:WaitForChild("VaultManager"))
 local CraftingManager   = require(Services:WaitForChild("CraftingManager"))
 local TeleportManager   = require(Services:WaitForChild("TeleportManager"))
 local ForgeManager      = require(Services:WaitForChild("ForgeManager"))
-local RaceManager      = require(Services:WaitForChild("RaceManager"))
+local RaceManager       = require(Services:WaitForChild("RaceManager"))
+local DailyRewardManager       = require(Services:WaitForChild("DailyRewardManager"))
+local QuestManager       = require(Services:WaitForChild("QuestManager"))
 
 -- ==========================================
 -- PHASE 2: SYSTEM INITIALIZATION
@@ -47,6 +49,8 @@ CraftingManager.Init()
 TeleportManager.Init()
 ForgeManager.Init()
 RaceManager.Init()
+DailyRewardManager.Init()
+QuestManager.Init()
 
 -- ==========================================
 -- PHASE 3: GLOBAL EVENT ROUTING
