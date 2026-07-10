@@ -16,10 +16,9 @@ function CraftingManager.ApplyGearStats(player)
 		local totalBonusHealth = 0
 		local totalBonusStamina = 0
         
-		-- Iterate through equipped gear (These are now Unique IDs, not material names)
+		-- 1. TALLY ARMOR STATS
 		for piece, uniqueId in pairs(profile.Data.EquippedArmor) do
 			if uniqueId then
-				-- Look up the actual custom item in their database
 				local itemData = profile.Data.UnlockedArmor[uniqueId]
 				if itemData then
 					totalBonusHealth += (itemData.HealthBoost or 0)
@@ -28,21 +27,48 @@ function CraftingManager.ApplyGearStats(player)
 			end
 		end
         
+		-- 2. TALLY WEAPON STATS
+		local equippedWeaponId = profile.Data.EquippedWeapon
+		local weaponData = nil
+		
+		if equippedWeaponId then
+			weaponData = profile.Data.UnlockedWeapons[equippedWeaponId]
+			if weaponData then
+				-- We now add the weapon's HP and Stamina to the total!
+				totalBonusHealth += (weaponData.HealthBoost or 0)
+				totalBonusStamina += (weaponData.StaminaBoost or 0)
+			end
+		end
+        
+		-- 3. APPLY HEALTH AND STAMINA TO PLAYER
 		humanoid.MaxHealth = 100 + totalBonusHealth
 		humanoid.Health = humanoid.MaxHealth
         
 		local finalMaxStamina = math.max(20, 100 + totalBonusStamina)
 		character:SetAttribute("MaxStamina", finalMaxStamina)
 		character:SetAttribute("CurrentStamina", finalMaxStamina)
-	end
-    
-	-- Apply Weapon Stats
-	local equippedWeaponId = profile.Data.EquippedWeapon
-	if equippedWeaponId then
-		local weaponData = profile.Data.UnlockedWeapons[equippedWeaponId]
-		local sword = player.Backpack:FindFirstChild("VoidSword") or character:FindFirstChild("VoidSword")
-		if sword and weaponData then
-			sword:SetAttribute("DamageLevel", weaponData.DamageBoost)
+		
+		-- 4. MANAGE THE PHYSICAL WEAPON (THE TOOL)
+		-- First, clear any existing swords out of their hands/inventory so they don't duplicate
+		local oldSwordBackpack = player.Backpack:FindFirstChild("VoidSword")
+		local oldSwordChar = character:FindFirstChild("VoidSword")
+		if oldSwordBackpack then oldSwordBackpack:Destroy() end
+		if oldSwordChar then oldSwordChar:Destroy() end
+		
+		-- If they actually have a weapon equipped in the database, give them the physical Tool!
+		if weaponData then
+			-- Look for the template sword in ReplicatedStorage
+			local swordTemplate = game:GetService("ReplicatedStorage"):FindFirstChild("VoidSword")
+			
+			if swordTemplate then
+				local newSword = swordTemplate:Clone()
+				-- Apply the forged damage directly to the tool so your combat script can read it
+				newSword:SetAttribute("DamageLevel", weaponData.DamageBoost)
+				-- Give it to the player so it appears in the hotbar!
+				newSword.Parent = player.Backpack
+			else
+				warn("Missing 'VoidSword' Tool in ReplicatedStorage! Please place your sword template there.")
+			end
 		end
 	end
 end

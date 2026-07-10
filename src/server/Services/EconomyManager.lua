@@ -139,8 +139,8 @@ local function StartDropLoop(extractor, player)
                 
 				clickDetector.MouseClick:Connect(function(clickingPlayer)
 					if clickingPlayer == player then
-						PlayerDataManager.AddMaterial(player, tierName, 1)
-						ReplicatedStorage.GoldenOreAlert:FireClient(player, 1, tierName)
+						PlayerDataManager.AddMaterial(player, tierName, 2)
+						ReplicatedStorage.GoldenOreAlert:FireClient(player, 2, tierName)
 						drop:Destroy()
 					end
 				end)
@@ -374,7 +374,11 @@ function EconomyManager.Init()
 				return {
 					Materials = profile.Data.Materials,
 					UnlockedArmor = profile.Data.UnlockedArmor,
-					EquippedArmor = profile.Data.EquippedArmor
+					EquippedArmor = profile.Data.EquippedArmor,
+					
+					-- // ADDED THE WEAPONS TO THE DATA PACKAGE \\ --
+					UnlockedWeapons = profile.Data.UnlockedWeapons,
+					EquippedWeapon = profile.Data.EquippedWeapon
 				}
 			end
 			return nil

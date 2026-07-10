@@ -22,7 +22,7 @@ local RebirthManager = {}
 -- // CONSTANTS & BALANCING \\ --
 -- Determines the base requirement for prestiging. 
 -- Cost scales dynamically: BaseCost * (CurrentRebirths + 1).
-local BASE_REBIRTH_COST = 5 -- (Developer Note: Update this value to balance your targeted $500k intent)
+local BASE_REBIRTH_COST = 0 -- (Developer Note: Update this value to balance your targeted $500k intent)
 
 
 -- // INITIALIZATION & CORE LOGIC \\ --

@@ -48,6 +48,7 @@ local ProfileTemplate = {
 		Boots = nil
 	},
 	EquippedWeapon = nil,
+	UnlockedWeapons = {},
     
 	Achievements = {},
 	UnlockedPads = {}, 
@@ -57,7 +58,7 @@ local ProfileTemplate = {
 }
 
 -- Initialize the ProfileStore. 
-local ProfileStore = ProfileService.GetProfileStore("AbyssalVaultsData_v4", ProfileTemplate)
+local ProfileStore = ProfileService.GetProfileStore("AbyssalVaultsData_v5", ProfileTemplate)
 local Profiles = {}
 
 
@@ -110,16 +111,19 @@ end
 local HttpService = game:GetService("HttpService")
 
 function PlayerDataManager.SaveForgedItem(player, itemData)
-	local profile = Profiles[player]
+	local profile = Profiles[player] 
 	if profile then
-		-- Generate a totally unique string (e.g., "7A9B2-4F1C...") so they can own 
-		-- multiple helmets with completely different stats!
-		local uniqueId = HttpService:GenerateGUID(false)
+		local uniqueId = HttpService:GenerateGUID(false) 
 		
-		if itemData.Category == "Armor" then
-			profile.Data.UnlockedArmor[uniqueId] = itemData
-		elseif itemData.Category == "Weapon" then
+		if not profile.Data.UnlockedWeapons then profile.Data.UnlockedWeapons = {} end
+		if not profile.Data.UnlockedArmor then profile.Data.UnlockedArmor = {} end
+		if type(profile.Data.EquippedArmor) ~= "table" then profile.Data.EquippedArmor = {} end
+		
+		-- SORTING LOGIC
+		if itemData.Category == "Weapon" then
 			profile.Data.UnlockedWeapons[uniqueId] = itemData
+		else
+			profile.Data.UnlockedArmor[uniqueId] = itemData
 		end
 		
 		return uniqueId
