@@ -23,6 +23,13 @@ screenGui.Name = "AchievementGui"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = playerGui
 
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("PopupFrame")
+if oldUI then 
+    oldUI:Destroy() 
+end
+
 -- // PROCEDURAL POPUP FRAME \\ --
 local popupFrame = Instance.new("Frame")
 popupFrame.Name = "PopupFrame"

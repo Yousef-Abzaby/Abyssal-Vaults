@@ -26,6 +26,13 @@ local SOUND_ID = "rbxassetid://2865227271"
 
 local isAnimating = false
 
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it
+local oldUI = playerGui:FindFirstChild("AchievementPopupGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
+
 
 -- // PROCEDURAL UI SETUP \\ --
 

@@ -7,6 +7,13 @@ local rollAction = ReplicatedStorage:WaitForChild("RollRaceAction")
 local closeMenusEvent = ReplicatedStorage:WaitForChild("CloseMenusEvent")
 local RaceDictionary = require(ReplicatedStorage.Shared:WaitForChild("RaceDictionary"))
 
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("RaceGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
+
 -- // 1. CREATE THE SCREEN GUI \\ --
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "RaceGui"

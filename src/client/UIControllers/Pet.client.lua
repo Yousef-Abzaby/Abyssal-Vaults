@@ -1,9 +1,8 @@
 --[[
 	================================================================================
 	FILE: PetUIController.client.lua
-	DESCRIPTION: Manages the Pet and Gacha system interface. Handles procedural 
-	             UI generation, inventory grid formatting, equipping/unequipping 
-	             logic, and the client-side display of the "Roll" mechanics.
+	DESCRIPTION: Manages the Pet and Gacha system interface. Updated to correctly
+	             translate universal Pad IDs into tier labels inside the visual grid.
 	================================================================================
 ]]
 
@@ -15,6 +14,24 @@ local playerGui = player:WaitForChild("PlayerGui")
 local petAction = ReplicatedStorage:WaitForChild("PetAction")
 local closeMenusEvent = ReplicatedStorage:WaitForChild("CloseMenusEvent")
 
+-- // TRANSLATION DICTIONARY FOR UNIVERSAL STATE CARDS \\ --
+local PAD_DISPLAY_NAMES = {
+	Pad_1 = "Tier 1",
+	Pad_2 = "Tier 2",
+	Pad_3 = "Tier 3",
+	Pad_4 = "Tier 4",
+	Pad_5 = "Tier 5",
+	Pad_6 = "Tier 6",
+	Pad_7 = "Tier 7"
+}
+
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("PetGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
+
 -- // 1. PROCEDURAL UI SETUP \\ --
 
 local screenGui = Instance.new("ScreenGui")
@@ -25,7 +42,7 @@ screenGui.Parent = playerGui
 -- The Unified Sidebar Button
 local openBtn = Instance.new("TextButton")
 openBtn.Size = UDim2.new(0, 150, 0, 50)
-openBtn.Position = UDim2.new(0, 20, 0.5, 60) -- Stacked exactly below Races
+openBtn.Position = UDim2.new(0, 20, 0.5, 60) 
 openBtn.AnchorPoint = Vector2.new(0, 0.5)
 openBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
 openBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -38,7 +55,7 @@ local btnCorner = Instance.new("UICorner")
 btnCorner.CornerRadius = UDim.new(0, 8)
 btnCorner.Parent = openBtn
 
--- Main Frame (Matches Race/Inventory Theme)
+-- Main Frame
 local mainFrame = Instance.new("Frame")
 mainFrame.Size = UDim2.new(0, 400, 0, 550) 
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -55,7 +72,6 @@ local mainCorner = Instance.new("UICorner")
 mainCorner.CornerRadius = UDim.new(0, 12)
 mainCorner.Parent = mainFrame
 
--- UI Layout for inner elements
 local layout = Instance.new("UIListLayout")
 layout.Parent = mainFrame
 layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
@@ -76,7 +92,7 @@ titleLabel.Parent = mainFrame
 
 local rollBtn = Instance.new("TextButton")
 rollBtn.Size = UDim2.new(0.9, 0, 0, 60)
-rollBtn.BackgroundColor3 = Color3.fromRGB(150, 50, 200) -- Gacha Purple Theme
+rollBtn.BackgroundColor3 = Color3.fromRGB(150, 50, 200) 
 rollBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 rollBtn.Font = Enum.Font.GothamBlack
 rollBtn.TextScaled = true
@@ -131,9 +147,18 @@ local function refreshUI()
 		for petId, _ in pairs(data.Unlocked) do
 			local isEquipped = table.find(data.Equipped, petId) ~= nil
             
+			-- Dynamically parse out components (e.g., "Pad_1_Epic" -> padPart = "Pad_1", rarityPart = "Epic")
+			local padPart, rarityPart = string.match(petId, "(Pad_%d+)_(%a+)")
+			local visualLabel = petId
+			
+			if padPart and rarityPart then
+				local cleanName = PAD_DISPLAY_NAMES[padPart] or "Unknown Tier"
+				visualLabel = cleanName .. "\n" .. rarityPart
+			end
+            
 			local petBtn = Instance.new("TextButton")
 			petBtn.Name = petId
-			petBtn.Text = string.gsub(petId, "_", "\n") 
+			petBtn.Text = visualLabel
 			petBtn.Font = Enum.Font.GothamBold
 			petBtn.TextScaled = true
 			petBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -179,7 +204,7 @@ end
 openBtn.Activated:Connect(function()
     mainFrame.Visible = not mainFrame.Visible
     if mainFrame.Visible then
-        closeMenusEvent:Fire("Pets") -- Tells others to close!
+        closeMenusEvent:Fire("Pets") 
         refreshUI()
         resultLabel.Text = "Equip up to 2 pets!"
         resultLabel.TextColor3 = Color3.fromRGB(255, 255, 255)

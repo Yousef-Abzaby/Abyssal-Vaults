@@ -15,6 +15,13 @@ local playerGui = player:WaitForChild("PlayerGui")
 local questAction = ReplicatedStorage:WaitForChild("QuestAction")
 local closeMenusEvent = ReplicatedStorage:WaitForChild("CloseMenusEvent")
 
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("DailyQuestsGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
+
 -- // PROCEDURAL UI SETUP \\ --
 
 local gui = Instance.new("ScreenGui")

@@ -17,6 +17,12 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local vaultEvent = ReplicatedStorage:WaitForChild("VaultEvent")
 
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("VaultGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
 
 -- // PROCEDURAL UI SETUP \\ --
 

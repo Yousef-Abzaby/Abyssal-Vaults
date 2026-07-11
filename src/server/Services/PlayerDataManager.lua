@@ -2,8 +2,8 @@
 	================================================================================
 	FILE: PlayerDataManager.lua
 	DESCRIPTION: The central authoritative database for player profiles. 
-	             Handles safe reading/writing of Tycoon progression, inventory 
-	             management (Armor, Pets, Materials), and premium currency logic.
+	             Upgraded to seamlessly manage weapons data routing alongside
+	             armor, and handle expanded material lists across worlds.
 	================================================================================
 ]]
 
@@ -16,35 +16,43 @@ local PlotManager = require(script.Parent:WaitForChild("PlotManager"))
 
 local PlayerDataManager = {}
 
--- Event dispatcher used to notify other systems (like EconomyManager) that 
--- a player's data is safely loaded and they are ready to be spawned into the game.
 PlayerDataManager.OnDataLoaded = Instance.new("BindableEvent")
 
 
 -- // DATABASE CONFIGURATION \\ --
 
--- The default schema applied to brand new players. 
 local ProfileTemplate = {
 	Cash = 0,
 	Rebirths = 0,
+	CurrentWorld = 1,
+	MaxUnlockedWorld = 1, -- Added to track highest world progression milestones
 	Race = "Human",
 	VoidCrystals = 0,
 	DailyStreak = 1,
 	LastClaimTime = 0,
 	QuestDay = 0, 
 	DailyQuests = {},
+	
+	-- Schema expanded to guarantee completely safe initialization of advanced items
 	Materials = { 
+		-- World 1
 		Coal = 0, Iron = 0, Gold = 0, Emerald = 0, Ruby = 0, Sapphire = 0, Diamond = 0,
 		Refined_Coal = 0, Refined_Iron = 0, Refined_Gold = 0, Refined_Emerald = 0, 
-		Refined_Ruby = 0, Refined_Sapphire = 0, Refined_Diamond = 0 
+		Refined_Ruby = 0, Refined_Sapphire = 0, Refined_Diamond = 0,
+		
+		-- World 2
+		Brimstone = 0, Obsidian = 0, ["Hellfire Alloy"] = 0, ["Cursed Topaz"] = 0, Bloodstone = 0, ["Soul Quartz"] = 0, ["Infernal Core"] = 0,
+		Refined_Brimstone = 0, Refined_Obsidian = 0, ["Refined_Hellfire Alloy"] = 0, ["Refined_Cursed Topaz"] = 0, Refined_Bloodstone = 0, ["Refined_Soul Quartz"] = 0, ["Refined_Infernal Core"] = 0,
+		
+		-- World 3
+		["Meteor Scrap"] = 0, Titanium = 0, ["Dark Matter"] = 0, ["Plasma Emerald"] = 0, ["Quantum Ruby"] = 0, ["Nebula Crystal"] = 0, ["Nova Core"] = 0,
+		["Refined_Meteor Scrap"] = 0, Refined_Titanium = 0, ["Refined_Dark Matter"] = 0, ["Refined_Plasma Emerald"] = 0, ["Refined_Quantum Ruby"] = 0, ["Refined_Nebula Crystal"] = 0, ["Refined_Nova Core"] = 0,
 	}, 
 	SwordLevel = 0,
     
-	-- These are now dictionaries that will store tables of custom stats, not just true/false
 	UnlockedArmor = {}, 
 	UnlockedWeapons = {},
 	
-	-- Stores the Unique ID of the specific RNG item they equipped
 	EquippedArmor = {
 		Helmet = nil,     
 		Chestplate = nil,
@@ -52,7 +60,6 @@ local ProfileTemplate = {
 		Boots = nil
 	},
 	EquippedWeapon = nil,
-	UnlockedWeapons = {},
     
 	Achievements = {},
 	UnlockedPads = {}, 
@@ -61,16 +68,12 @@ local ProfileTemplate = {
 	EquippedPets = {} 
 }
 
--- Initialize the ProfileStore. 
 local ProfileStore = ProfileService.GetProfileStore("AbyssalVaultsData_v5", ProfileTemplate)
 local Profiles = {}
 
 
 -- // LEADERBOARD UI \\ --
 
---[[
-	Constructs the standard Roblox player list interface.
-]]
 local function createLeaderstats(player, profile)
 	local leaderstats = Instance.new("Folder")
 	leaderstats.Name = "leaderstats"
@@ -92,9 +95,6 @@ local function createLeaderstats(player, profile)
 	crystals.Parent = leaderstats
 end
 
---[[
-	Synchronizes the UI values with the authoritative database.
-]]
 local function updateLeaderstats(player, profile)
 	local leaderstats = player:FindFirstChild("leaderstats")
 	if leaderstats then
@@ -110,7 +110,7 @@ local function updateLeaderstats(player, profile)
 end
 
 
--- // INVENTORY MANAGEMENT: ARMOR & MATERIALS \\ --
+-- // INVENTORY MANAGEMENT: EQUIPMENT & MATERIALS \\ --
 
 local HttpService = game:GetService("HttpService")
 
@@ -123,7 +123,6 @@ function PlayerDataManager.SaveForgedItem(player, itemData)
 		if not profile.Data.UnlockedArmor then profile.Data.UnlockedArmor = {} end
 		if type(profile.Data.EquippedArmor) ~= "table" then profile.Data.EquippedArmor = {} end
 		
-		-- SORTING LOGIC
 		if itemData.Category == "Weapon" then
 			profile.Data.UnlockedWeapons[uniqueId] = itemData
 		else
@@ -138,42 +137,56 @@ end
 function PlayerDataManager.EquipArmor(player, uniqueId, pieceName)
 	local profile = Profiles[player]
 	if profile then
-		if pieceName == "Weapon" then
-			if profile.Data.UnlockedWeapons[uniqueId] then
-				profile.Data.EquippedWeapon = uniqueId
-				return true, "Weapon Equipped!"
-			end
-		else
-			if profile.Data.UnlockedArmor[uniqueId] then
-				profile.Data.EquippedArmor[pieceName] = uniqueId
-				return true, "Equipped!"
-			end
+		if profile.Data.UnlockedArmor[uniqueId] then
+			profile.Data.EquippedArmor[pieceName] = uniqueId
+			return true, "Armor Equipped!"
 		end
 	end
-	return false, "You don't own this!"
+	return false, "You don't own this armor piece!"
 end
 
 function PlayerDataManager.UnequipArmor(player, pieceName)
 	local profile = Profiles[player]
 	if profile then
-		if pieceName == "Weapon" then
-			if profile.Data.EquippedWeapon then
-				profile.Data.EquippedWeapon = nil
-				return true, "Weapon Unequipped!"
-			end
-		else
-			if profile.Data.EquippedArmor[pieceName] then
-				profile.Data.EquippedArmor[pieceName] = nil 
-				return true, "Unequipped!"
-			end
+		if profile.Data.EquippedArmor[pieceName] then
+			profile.Data.EquippedArmor[pieceName] = nil 
+			return true, "Armor Unequipped!"
 		end
 	end
 	return false, "Nothing to unequip!"
 end
 
+-- NEW: Authoritative routing module for handling Weapon deployment mechanics
+function PlayerDataManager.EquipWeapon(player, uniqueId)
+	local profile = Profiles[player]
+	if profile then
+		if profile.Data.UnlockedWeapons[uniqueId] then
+			profile.Data.EquippedWeapon = uniqueId
+			return true, "Weapon Equipped!"
+		end
+	end
+	return false, "You do not own this weapon!"
+end
+
+-- NEW: Safely handles clearing out weapon identifiers without breaking memory reference
+function PlayerDataManager.UnequipWeapon(player)
+	local profile = Profiles[player]
+	if profile then
+		if profile.Data.EquippedWeapon then
+			profile.Data.EquippedWeapon = nil
+			return true, "Weapon Unequipped!"
+		end
+	end
+	return false, "No weapon currently equipped!"
+end
+
 function PlayerDataManager.AddMaterial(player, materialName, amount)
 	local profile = Profiles[player]
-	if profile and profile.Data.Materials[materialName] ~= nil then
+	if profile then
+		-- Failsafe: dynamically initialize any multi-world keys missing during active transitions
+		if profile.Data.Materials[materialName] == nil then
+			profile.Data.Materials[materialName] = 0
+		end
 		profile.Data.Materials[materialName] += amount
 	end
 end
@@ -186,13 +199,10 @@ function PlayerDataManager.GetMaterials(player)
 	return nil
 end
 
--- Safely deducts a dictionary of materials. 
--- Returns false if the player tries to exploit by forging with materials they don't have.
 function PlayerDataManager.SpendMaterials(player, recipeTable)
 	local profile = Profiles[player]
 	if not profile then return false end
 	
-	-- 1. Security Check: Verify they have enough of EVERYTHING first
 	for matName, costAmount in pairs(recipeTable) do
 		local owned = profile.Data.Materials[matName] or 0
 		if owned < costAmount then
@@ -200,7 +210,6 @@ function PlayerDataManager.SpendMaterials(player, recipeTable)
 		end
 	end
 	
-	-- 2. Transaction: Deduct the materials
 	for matName, costAmount in pairs(recipeTable) do
 		profile.Data.Materials[matName] -= costAmount
 	end
@@ -222,11 +231,9 @@ function PlayerDataManager.EquipPet(player, petId)
 	local profile = Profiles[player]
 	if not profile then return false, "Data not loaded" end
     
-	-- Validation Checks
 	if not profile.Data.UnlockedPets[petId] then return false, "You do not own this pet!" end
 	if table.find(profile.Data.EquippedPets, petId) then return false, "Already equipped!" end
 	
-	-- Strict Game Balancing: Limit active pets
 	if #profile.Data.EquippedPets >= 2 then return false, "Maximum of 2 pets equipped!" end
     
 	table.insert(profile.Data.EquippedPets, petId)
@@ -246,16 +253,13 @@ end
 
 -- // TYCOON BASE MANAGEMENT \\ --
 
--- Registers a purchased extractor pad to the save file
 function PlayerDataManager.UnlockPad(player, padName)
 	local profile = Profiles[player]
 	if profile then
-		-- Initializes the state table with default upgrade values
 		profile.Data.UnlockedPads[padName] = { ValueLevel = 1, SpeedLevel = 1 }
 	end
 end
 
--- Writes specific upgrade stat modifications (like speed or value) to the database
 function PlayerDataManager.SaveUpgrade(player, padName, statName, newLevel)
 	local profile = Profiles[player]
 	if profile and profile.Data.UnlockedPads[padName] then
@@ -276,7 +280,6 @@ end
 
 function PlayerDataManager.SpendCash(player, amount)
 	local profile = Profiles[player]
-	-- Validates funds before deducting to prevent negative balances
 	if profile and profile.Data.Cash >= amount then
 		profile.Data.Cash -= amount
 		updateLeaderstats(player, profile)
@@ -298,7 +301,6 @@ end
 function PlayerDataManager.GetMultiplier(player)
 	local profile = Profiles[player]
 	if profile then
-		-- Mathematical scaling: Base 1.0x + (0.5x per rebirth level)
 		return 1 + (profile.Data.Rebirths * 0.5) 
 	end
 	return 1
@@ -308,21 +310,21 @@ function PlayerDataManager.AttemptRebirth(player, cost)
 	local profile = Profiles[player]
     
 	if profile and profile.Data.Cash >= cost then
-		-- Calculate Premium Currency Yield BEFORE wiping the cash balance
 		local conversionFactor = 1000000000 
 		local earnedCrystals = math.floor(profile.Data.Cash / conversionFactor)
         
-		-- Apply rewards
 		profile.Data.VoidCrystals += earnedCrystals
 		profile.Data.Rebirths += 1
 		
-		-- Wipe progression stats
+		-- HARD RESET PURGE: Completely wipes currency, pads, materials, and locks worlds back to World 1
 		profile.Data.Cash = 0
 		profile.Data.UnlockedPads = {} 
+		profile.Data.Materials = {}
+		profile.Data.CurrentWorld = 1
+		profile.Data.MaxUnlockedWorld = 1
         
 		updateLeaderstats(player, profile)
         
-		-- Return success state and yield amount for UI display
 		return true, earnedCrystals 
 	end
     
@@ -332,20 +334,15 @@ end
 
 -- // LIFECYCLE & INITIALIZATION \\ --
 
--- Securely exposes profile data to other Server scripts (read-only)
 function PlayerDataManager.GetProfile(player)
 	return Profiles[player]
 end
 
 local function PlayerAdded(player)
-	-- Request the data block from Roblox datastores
 	local profile = ProfileStore:LoadProfileAsync("Player_" .. player.UserId)
     
 	if profile ~= nil then
 		profile:AddUserId(player.UserId) 
-		
-		-- CRITICAL: Reconcile compares the player's old save file with your new ProfileTemplate. 
-		-- If you added new variables (like UnlockedPets), it silently injects them so the script doesn't crash!
 		profile:Reconcile()
         
 		profile:ListenToRelease(function()
@@ -360,7 +357,6 @@ local function PlayerAdded(player)
             
 			local assignedPlot = PlotManager.AssignPlot(player)
 			if assignedPlot then
-				-- Alert all other systems that the player is ready to go
 				PlayerDataManager.OnDataLoaded:Fire(player, assignedPlot)
 			end
 		else
@@ -374,7 +370,7 @@ end
 local function PlayerRemoving(player)
 	local profile = Profiles[player]
 	if profile ~= nil then
-		profile:Release() -- Safely commits the data to Roblox servers
+		profile:Release()
 	end
 	PlotManager.ReturnPlot(player)
 end
@@ -383,7 +379,6 @@ function PlayerDataManager.Init()
 	Players.PlayerAdded:Connect(PlayerAdded)
 	Players.PlayerRemoving:Connect(PlayerRemoving)
     
-	-- Failsafe: Process any players who loaded into the server before this script finished booting
 	for _, player in ipairs(Players:GetPlayers()) do
 		task.spawn(PlayerAdded, player)
 	end

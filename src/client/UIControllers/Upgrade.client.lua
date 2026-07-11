@@ -27,6 +27,13 @@ local attributeConnection = nil
 local MIN_DROP_SPEED = 0.3
 local MAX_VALUE_LEVEL = 10
 
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("UpgradeMenuGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
+
 
 -- // PROCEDURAL UI SETUP \\ --
 

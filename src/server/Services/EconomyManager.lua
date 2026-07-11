@@ -2,8 +2,9 @@
 	================================================================================
 	FILE: EconomyManager.lua
 	DESCRIPTION: Server-side authoritative controller for the Tycoon Economy.
-	             Manages extractor spawning, ore drop loops, randomized material 
-	             spawns (Golden/Rare ores), purchase validations, and upgrades.
+	             Now utilizes Data Namespacing to isolate plot progression, 
+	             ensuring players start fresh in new dimensions without losing 
+	             their previous world bases.
 	================================================================================
 ]]
 
@@ -17,29 +18,16 @@ local ServerScriptService = game:GetService("ServerScriptService")
 -- Relative path requires to access other Server Services
 local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
 local PetManager = require(script.Parent:WaitForChild("PetManager"))
-local QuestManager = require(game.ServerScriptService.Server.Services:WaitForChild("QuestManager"))
+local QuestManager = require(script.Parent:WaitForChild("QuestManager"))
+local WorldConfig = require(script.Parent:WaitForChild("WorldConfig"))
 
 local EconomyManager = {}
 
 -- // ASSETS & CONFIGURATION \\ --
 local ExtractorTemplate = ServerStorage:WaitForChild("Assets"):WaitForChild("ExtractorTemplate")
-
--- Global Limits: Prevents the game economy from breaking or math errors from infinite scaling
 local MIN_DROP_SPEED = 0.3
 local MAX_VALUE_LEVEL = 10 
 
--- Extractor Progression Dictionary
-local TIERS = {
-	Pad_1 = { Name = "Coal", Cost = 0, BaseValue = 5, BaseSpeed = 5.0 },
-	Pad_2 = { Name = "Iron", Cost = 500, BaseValue = 25, BaseSpeed = 5.0 },
-	Pad_3 = { Name = "Gold", Cost = 2500, BaseValue = 150, BaseSpeed = 5.0 },
-	Pad_4 = { Name = "Emerald", Cost = 12000, BaseValue = 800, BaseSpeed = 5.0 },
-	Pad_5 = { Name = "Ruby", Cost = 65000, BaseValue = 4000, BaseSpeed = 5.0 },
-	Pad_6 = { Name = "Sapphire", Cost = 300000, BaseValue = 25000, BaseSpeed = 5.0 },
-	Pad_7 = { Name = "Diamond", Cost = 1500000, BaseValue = 100000, BaseSpeed = 5.0 },
-}
-
--- Visual mappings for spawned ores
 local MATERIAL_VISUALS = {
 	Coal = { Color = BrickColor.new("Black"), Mat = Enum.Material.Slate, Light = Color3.fromRGB(50, 50, 50) },
 	Iron = { Color = BrickColor.new("Dark stone grey"), Mat = Enum.Material.Metal, Light = Color3.fromRGB(150, 150, 150) },
@@ -47,52 +35,52 @@ local MATERIAL_VISUALS = {
 	Emerald = { Color = BrickColor.new("Bright green"), Mat = Enum.Material.Glass, Light = Color3.fromRGB(50, 255, 50) },
 	Ruby = { Color = BrickColor.new("Bright red"), Mat = Enum.Material.Glass, Light = Color3.fromRGB(255, 50, 50) },
 	Sapphire = { Color = BrickColor.new("Bright blue"), Mat = Enum.Material.Glass, Light = Color3.fromRGB(50, 50, 255) },
-	Diamond = { Color = BrickColor.new("Cyan"), Mat = Enum.Material.Neon, Light = Color3.fromRGB(50, 255, 255) }
+	Diamond = { Color = BrickColor.new("Cyan"), Mat = Enum.Material.Neon, Light = Color3.fromRGB(50, 255, 255) },
+	Brimstone = { Color = BrickColor.new("Deep orange"), Mat = Enum.Material.Slate, Light = Color3.fromRGB(255, 100, 0) },
+	Obsidian = { Color = BrickColor.new("Black"), Mat = Enum.Material.Glass, Light = Color3.fromRGB(30, 0, 50) },
+	["Hellfire Alloy"] = { Color = BrickColor.new("Crimson"), Mat = Enum.Material.Metal, Light = Color3.fromRGB(255, 50, 0) },
+	["Cursed Topaz"] = { Color = BrickColor.new("New Yeller"), Mat = Enum.Material.Neon, Light = Color3.fromRGB(200, 200, 0) },
+	Bloodstone = { Color = BrickColor.new("Really red"), Mat = Enum.Material.Granite, Light = Color3.fromRGB(200, 0, 0) },
+	["Soul Quartz"] = { Color = BrickColor.new("Ghost grey"), Mat = Enum.Material.Glass, Light = Color3.fromRGB(150, 200, 255) },
+	["Infernal Core"] = { Color = BrickColor.new("Neon orange"), Mat = Enum.Material.Neon, Light = Color3.fromRGB(255, 150, 0) },
+	["Meteor Scrap"] = { Color = BrickColor.new("Dark grey"), Mat = Enum.Material.CrackedLava, Light = Color3.fromRGB(100, 100, 100) },
+	Titanium = { Color = BrickColor.new("Institutional white"), Mat = Enum.Material.Metal, Light = Color3.fromRGB(200, 200, 200) },
+	["Dark Matter"] = { Color = BrickColor.new("Really black"), Mat = Enum.Material.Neon, Light = Color3.fromRGB(50, 0, 100) },
+	["Plasma Emerald"] = { Color = BrickColor.new("Lime green"), Mat = Enum.Material.Neon, Light = Color3.fromRGB(0, 255, 100) },
+	["Quantum Ruby"] = { Color = BrickColor.new("Hot pink"), Mat = Enum.Material.Neon, Light = Color3.fromRGB(255, 0, 150) },
+	["Nebula Crystal"] = { Color = BrickColor.new("Magenta"), Mat = Enum.Material.Glass, Light = Color3.fromRGB(200, 0, 255) },
+	["Nova Core"] = { Color = BrickColor.new("Cyan"), Mat = Enum.Material.Neon, Light = Color3.fromRGB(0, 255, 255) }
 }
 
 
 -- // CORE LOGIC: DROP GENERATION \\ --
 
---[[
-	Initiates the continuous ore-spawning loop for a specific extractor.
-	Runs on a separate thread (task.spawn) to prevent yielding the main server.
-]]
 local function StartDropLoop(extractor, player)
 	task.spawn(function()
-		-- Loop strictly continues only as long as the extractor exists in the workspace
 		while extractor.Parent do
 			local baseSpeed = extractor:GetAttribute("DropSpeed")
 			local isOverclocked = extractor:GetAttribute("IsOverclocked")
-            
-			-- Apply Overclock premium modifier mathematically
 			local actualSpeed = isOverclocked and (baseSpeed / 2) or baseSpeed
             
 			task.wait(actualSpeed)
             
-			-- Instantiate the physical drop
 			local drop = Instance.new("Part")
 			drop.Size = Vector3.new(1, 1, 1)
 			drop.Position = extractor.DropSpawn.Position
             
-			-- ==========================================
-			-- RANDOM NUMBER GENERATION (RNG)
-			-- ==========================================
 			local dropChance = math.random(1, 100)
             
 			if dropChance <= 5 then
-				-- STATE: GOLDEN ORE (5% Chance)
 				drop.Name = "GoldenOre"
 				drop.BrickColor = BrickColor.new("New Yeller")
 				drop.Material = Enum.Material.Neon
                 
-				-- Visual Feedback
 				local light = Instance.new("PointLight")
 				light.Color = Color3.fromRGB(255, 215, 0)
 				light.Brightness = 2
 				light.Range = 8
 				light.Parent = drop
                 
-				-- Interaction setup
 				local clickDetector = Instance.new("ClickDetector")
 				clickDetector.MaxActivationDistance = 60
 				clickDetector.Parent = drop
@@ -105,25 +93,18 @@ local function StartDropLoop(extractor, player)
 						local globalMultiplier = PlayerDataManager.GetMultiplier(player)
 						local petMultiplier = PetManager.GetPetMultiplier(player, padName)
                         
-						-- Massive 10x payout multiplier for securing a Golden Ore
 						local finalPayout = math.floor(baseValue * globalMultiplier * petMultiplier * 10)
 						PlayerDataManager.AddCash(player, finalPayout)
                         
-						-- Dispatch visual UI alert to the client
 						ReplicatedStorage.GoldenOreAlert:FireClient(player, finalPayout, "Gold")
-                        -- Add 1 point to the mining quest
 						QuestManager.AddProgress(player, "MineSpecialOres", 1)
 						drop:Destroy()
 					end
 				end)
 
 			elseif dropChance > 5 and dropChance <= 10 then
-				-- STATE: RARE CRAFTING MATERIAL (5% Chance)
-				
-				-- Resolve dynamic material type based on the extractor tier
-				local padName = extractor:GetAttribute("PadName")
-				local tierName = TIERS[padName].Name
-				local visuals = MATERIAL_VISUALS[tierName]
+				local tierName = extractor:GetAttribute("TierName") 
+				local visuals = MATERIAL_VISUALS[tierName] or MATERIAL_VISUALS["Coal"]
                 
 				drop.Name = "RareMaterial"
 				drop.BrickColor = visuals.Color
@@ -143,26 +124,22 @@ local function StartDropLoop(extractor, player)
 					if clickingPlayer == player then
 						PlayerDataManager.AddMaterial(player, tierName, 2)
 						ReplicatedStorage.GoldenOreAlert:FireClient(player, 2, tierName)
-						-- Add 1 point to the mining quest
 						QuestManager.AddProgress(player, "MineSpecialOres", 1)
 						drop:Destroy()
 					end
 				end)
 				
 			elseif isOverclocked then
-				-- STATE: NORMAL ORE (Overclocked Visuals)
 				drop.Name = "Ore"
 				drop.BrickColor = BrickColor.new("Bright yellow")
 				drop.Material = Enum.Material.Neon
 			else
-				-- STATE: NORMAL ORE (Standard Visuals)
 				drop.Name = "Ore"
 				drop.BrickColor = BrickColor.Random()
 				drop.Material = Enum.Material.Plastic
 			end
             
 			drop.Parent = Workspace
-			-- Memory Management: Ensure standard drops don't pile up and lag the server
 			Debris:AddItem(drop, 5) 
 		end
 	end)
@@ -171,15 +148,17 @@ end
 
 -- // CORE LOGIC: PURCHASING & UPGRADES \\ --
 
---[[
-	Validates and processes extractor stat upgrades and premium buffs.
-]]
 function EconomyManager.ProcessUpgrade(player, extractor, upgradeType)
 	local padName = extractor:GetAttribute("PadName")
-	local tier = TIERS[padName]
+	local padKey = extractor:GetAttribute("PadKey") -- Retrieve the world-specific save key!
+	
+	local profile = PlayerDataManager.GetProfile(player)
+	if not profile then return end
+	
+	local currentWorld = profile.Data.CurrentWorld or 1
+	local tier = WorldConfig[currentWorld].Tiers[padName]
 	if not tier then return end
     
-	-- Security: Ensure the player attempting the upgrade actually owns the plot
 	local plot = extractor.Parent.Parent
 	if plot:GetAttribute("OwnerUserId") ~= player.UserId then return end 
     
@@ -187,43 +166,36 @@ function EconomyManager.ProcessUpgrade(player, extractor, upgradeType)
     
 	if upgradeType == "Value" then
 		local level = extractor:GetAttribute("ValueLevel")
-        
-		-- Enforce maximum hardcap
 		if level >= MAX_VALUE_LEVEL then return end
         
 		local cost = upgradeBaseCost * level * 2
         
 		if PlayerDataManager.SpendCash(player, cost) then
-			-- Calculate and apply new stats
 			extractor:SetAttribute("ValueLevel", level + 1)
 			extractor:SetAttribute("CashValue", math.floor(extractor:GetAttribute("CashValue") * 1.5))
-			PlayerDataManager.SaveUpgrade(player, padName, "ValueLevel", level + 1)
+			-- Save using the unique key so it doesn't overwrite Earth pads!
+			PlayerDataManager.SaveUpgrade(player, padKey, "ValueLevel", level + 1)
 		end
         
 	elseif upgradeType == "Speed" then
 		local level = extractor:GetAttribute("SpeedLevel")
 		local currentSpeed = extractor:GetAttribute("DropSpeed")
         
-		-- Enforce minimum hardcap to prevent server lag from infinite drop speeds
 		if currentSpeed > MIN_DROP_SPEED then
 			local cost = upgradeBaseCost * level * 2
             
 			if PlayerDataManager.SpendCash(player, cost) then
 				extractor:SetAttribute("SpeedLevel", level + 1)
 				extractor:SetAttribute("DropSpeed", math.max(MIN_DROP_SPEED, currentSpeed - 0.2))
-				PlayerDataManager.SaveUpgrade(player, padName, "SpeedLevel", level + 1)
+				PlayerDataManager.SaveUpgrade(player, padKey, "SpeedLevel", level + 1)
 			end
 		end
 		
 	elseif upgradeType == "Overclock" then
-		-- Security: Prevent double-purchasing an active buff
 		if extractor:GetAttribute("IsOverclocked") then return end
         
-		-- Attempt Premium Currency transaction
 		if PlayerDataManager.SpendVoidCrystals(player, 1) then
 			extractor:SetAttribute("IsOverclocked", true)
-            
-			-- Schedule automatic buff expiration
 			task.delay(60, function()
 				if extractor and extractor.Parent then
 					extractor:SetAttribute("IsOverclocked", false)
@@ -233,30 +205,30 @@ function EconomyManager.ProcessUpgrade(player, extractor, upgradeType)
 	end
 end
 
---[[
-	Instantiates the physical 3D model of an extractor when purchased or loaded.
-]]
-function EconomyManager.SpawnExtractor(player, plot, padName)
-	local tier = TIERS[padName]
+-- We added padKey as an argument so the extractor remembers exactly which database entry it belongs to
+function EconomyManager.SpawnExtractor(player, plot, padName, padKey)
+	padKey = padKey or padName -- Failsafe
+	
+	local profile = PlayerDataManager.GetProfile(player)
+	if not profile then return end
+	
+	local currentWorld = profile.Data.CurrentWorld or 1
+	local tier = WorldConfig[currentWorld].Tiers[padName]
+	
 	local pad = plot.DropperPads:FindFirstChild(padName)
 	if not pad or not tier then return end
 
-	local profile = PlayerDataManager.GetProfile(player)
-	local savedData = profile.Data.UnlockedPads[padName]
+	local savedData = profile.Data.UnlockedPads[padKey]
 	local vLevel = savedData and savedData.ValueLevel or 1
 	local sLevel = savedData and savedData.SpeedLevel or 1
 
 	local extractor = ExtractorTemplate:Clone()
 	extractor.Name = padName .. "_Extractor"
 	
-	-- Spatial Math: Position the model exactly 6 studs above the purchase pad
 	local targetPosition = pad.CFrame + Vector3.new(0, 6, 0)
-    
-	-- Spatial Math: Apply a 180-degree rotation on the Y-axis so the drop chute faces outward
 	local rotatedCFrame = targetPosition * CFrame.Angles(0, math.rad(180), 0)
 	extractor:PivotTo(rotatedCFrame)
     
-	-- Re-calculate authoritative stats based on saved database levels
 	local loadedCashValue = tier.BaseValue
 	for i = 2, math.min(vLevel, MAX_VALUE_LEVEL) do
 		loadedCashValue = math.floor(loadedCashValue * 1.5)
@@ -264,8 +236,9 @@ function EconomyManager.SpawnExtractor(player, plot, padName)
 	
 	local loadedDropSpeed = math.max(MIN_DROP_SPEED, tier.BaseSpeed - (0.2 * (sLevel - 1)))
     
-	-- Apply state to attributes for UI and logic reading
 	extractor:SetAttribute("PadName", padName)
+	extractor:SetAttribute("PadKey", padKey) -- We tag the 3D model so the upgrade function knows which save file to use!
+	extractor:SetAttribute("TierName", tier.Name) 
 	extractor:SetAttribute("BaseCost", math.max(tier.Cost, 100))
 	extractor:SetAttribute("ValueLevel", vLevel)
 	extractor:SetAttribute("SpeedLevel", sLevel)
@@ -274,7 +247,6 @@ function EconomyManager.SpawnExtractor(player, plot, padName)
     
 	extractor.Parent = plot.PlacedDroppers
     
-	-- Setup localized collection logic (The physical conveyor belt part)
 	extractor.Collector.Touched:Connect(function(hit)
 		if hit.Name == "Ore" or hit.Name == "GoldenOre" then
 			local baseValue = extractor:GetAttribute("CashValue")
@@ -283,76 +255,93 @@ function EconomyManager.SpawnExtractor(player, plot, padName)
 			local globalMultiplier = PlayerDataManager.GetMultiplier(player)
 			local petMultiplier = PetManager.GetPetMultiplier(player, extractedPadName)
             
-			-- Apply all multipliers for final calculation
 			local finalPayout = math.floor(baseValue * globalMultiplier * petMultiplier)
             
 			PlayerDataManager.AddCash(player, finalPayout)
 			hit:Destroy()
 			
 		elseif hit.Name == "RareMaterial" then
-			local extractedPadName = extractor:GetAttribute("PadName")
-			local tierName = TIERS[extractedPadName].Name
-			
+			local tierName = extractor:GetAttribute("TierName")
 			PlayerDataManager.AddMaterial(player, tierName, 1)
 			hit:Destroy()
 		end
 	end)
     
-	-- Disable the physical purchase prompt now that the spot is occupied
 	if pad:FindFirstChild("BuyPrompt") then
 		pad.BuyPrompt.Enabled = false
 	end
     
-	-- Engage the physics engine loop
 	StartDropLoop(extractor, player)
 end
 
---[[
-	Validates a new pad purchase request from the client.
-]]
 function EconomyManager.AttemptPurchase(player, plot, pad)
-	local tier = TIERS[pad.Name]
-	if not tier then return end
-    
-	-- Security: Cannot buy pads on another player's base
-	if plot:GetAttribute("OwnerUserId") ~= player.UserId then return end
-    
 	local profile = PlayerDataManager.GetProfile(player)
 	if not profile then return end
     
-	-- Security: Prevent duplicate purchasing
-	if profile.Data.UnlockedPads[pad.Name] then return end 
+	local currentWorld = profile.Data.CurrentWorld or 1
+	local tier = WorldConfig[currentWorld].Tiers[pad.Name]
+	if not tier then return end
+    
+	if plot:GetAttribute("OwnerUserId") ~= player.UserId then return end
+    
+	-- DATA NAMESPACING: If in World 1, keep it normal. If in World 2, tag it as Pad_1_W2.
+	local padKey = currentWorld == 1 and pad.Name or (pad.Name .. "_W" .. currentWorld)
+	
+	if profile.Data.UnlockedPads[padKey] then return end 
     
 	if PlayerDataManager.SpendCash(player, tier.Cost) then
-		PlayerDataManager.UnlockPad(player, pad.Name)
-		EconomyManager.SpawnExtractor(player, plot, pad.Name)
+		-- Sends the newly tagged name to the database!
+		PlayerDataManager.UnlockPad(player, padKey)
+		EconomyManager.SpawnExtractor(player, plot, pad.Name, padKey)
 	else
-		-- Insufficient Funds
 		warn(player.Name .. " needs $" .. tier.Cost .. " for " .. tier.Name)
 	end
 end
 
---[[
-	Loops through the database and regenerates a player's base upon joining.
-]]
 function EconomyManager.LoadPlayerBase(player, plot)
 	local profile = PlayerDataManager.GetProfile(player)
 	if not profile then return end
+	
+	local currentWorld = profile.Data.CurrentWorld or 1
+	
+	local dropperPads = plot:FindFirstChild("DropperPads")
+	if dropperPads then
+		for _, pad in ipairs(dropperPads:GetChildren()) do
+			local prompt = pad:FindFirstChild("BuyPrompt")
+			local tier = WorldConfig[currentWorld].Tiers[pad.Name]
+			
+			if prompt and tier then
+				prompt.ActionText = "Buy " .. tier.Name .. " ($" .. tier.Cost .. ")"
+			end
+		end
+	end
     
-	for padName, padData in pairs(profile.Data.UnlockedPads) do
-		EconomyManager.SpawnExtractor(player, plot, padName)
+	-- Filter the master list and only spawn extractors that belong in this dimension
+	for savedKey, padData in pairs(profile.Data.UnlockedPads) do
+		local padName = savedKey
+		local belongsToCurrentWorld = false
+		
+		if currentWorld == 1 and not string.find(savedKey, "_W") then
+			-- It is a legacy Earth pad (has no _W tag)
+			belongsToCurrentWorld = true
+		elseif string.find(savedKey, "_W" .. currentWorld) then
+			-- It is an advanced dimension pad (has a tag matching our current world!)
+			-- We strip the tag off so the game knows it belongs on physical Pad_1
+			padName = string.split(savedKey, "_W")[1]
+			belongsToCurrentWorld = true
+		end
+		
+		if belongsToCurrentWorld then
+			EconomyManager.SpawnExtractor(player, plot, padName, savedKey)
+		end
 	end
 end
 
 
 -- // INITIALIZATION & ROUTING \\ --
 
---[[
-	Boots the manager, creates necessary RemoteEvents, and binds all map prompts.
-]]
 function EconomyManager.Init()
-	-- Instantiate RemoteEvents programmatically
-	upgradeEvent = Instance.new("RemoteEvent")
+	local upgradeEvent = Instance.new("RemoteEvent")
 	upgradeEvent.Name = "UpgradeExtractorEvent"
 	upgradeEvent.Parent = ReplicatedStorage
 
@@ -360,12 +349,10 @@ function EconomyManager.Init()
 	goldenOreEvent.Name = "GoldenOreAlert"
 	goldenOreEvent.Parent = ReplicatedStorage
     
-	-- Route Upgrade Requests
 	upgradeEvent.OnServerEvent:Connect(function(player, extractor, upgradeType)
 		EconomyManager.ProcessUpgrade(player, extractor, upgradeType)
 	end)
 
-	-- Route UI Inventory Data Requests
 	local inventoryAction = Instance.new("RemoteFunction")
 	inventoryAction.Name = "InventoryAction"
 	inventoryAction.Parent = ReplicatedStorage
@@ -374,13 +361,10 @@ function EconomyManager.Init()
 		if action == "GetData" then
 			local profile = PlayerDataManager.GetProfile(player)
 			if profile then
-				-- Return a compiled package containing everything the client UI needs
 				return {
 					Materials = profile.Data.Materials,
 					UnlockedArmor = profile.Data.UnlockedArmor,
 					EquippedArmor = profile.Data.EquippedArmor,
-					
-					-- // ADDED THE WEAPONS TO THE DATA PACKAGE \\ --
 					UnlockedWeapons = profile.Data.UnlockedWeapons,
 					EquippedWeapon = profile.Data.EquippedWeapon
 				}
@@ -389,30 +373,25 @@ function EconomyManager.Init()
 		end
 	end
 
-	-- Bind all physical purchase prompts in the workspace
 	local plotsFolder = Workspace:WaitForChild("Plots")
     
-	for _, plot in ipairs(plotsFolder:GetChildren()) do
-		local dropperPads = plot:FindFirstChild("DropperPads")
-		
-		if dropperPads then
-			for _, pad in ipairs(dropperPads:GetChildren()) do
-				local prompt = pad:FindFirstChild("BuyPrompt")
-				local tier = TIERS[pad.Name]
-                
-				if prompt and tier then
-					-- Dynamically inject the cost into the UI text of the ProximityPrompt
-					prompt.ActionText = "Buy " .. tier.Name .. " ($" .. tier.Cost .. ")"
-					
-					prompt.Triggered:Connect(function(player)
-						EconomyManager.AttemptPurchase(player, plot, pad)
-					end)
+	for _, worldFolder in ipairs(plotsFolder:GetChildren()) do
+		for _, plot in ipairs(worldFolder:GetChildren()) do
+			local dropperPads = plot:FindFirstChild("DropperPads")
+			if dropperPads then
+				for _, pad in ipairs(dropperPads:GetChildren()) do
+					local prompt = pad:FindFirstChild("BuyPrompt")
+					if prompt then
+						prompt.Triggered:Connect(function(player)
+							EconomyManager.AttemptPurchase(player, plot, pad)
+						end)
+					end
 				end
 			end
 		end
 	end
 	
-	print("[EconomyManager] Economy loops and shop initialized.")
+	print("[EconomyManager] Economy loops and shop initialized for Multi-World.")
 end
 
 return EconomyManager

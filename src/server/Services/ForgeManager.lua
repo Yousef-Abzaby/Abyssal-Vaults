@@ -3,6 +3,7 @@
 	FILE: ForgeManager.lua
 	DESCRIPTION: Handles the complex math for combining multiple materials, calculating 
 	             weighted RNG based on material stability, and returning custom gear.
+	             Upgraded to safely handle multi-word advanced world materials.
 	================================================================================
 ]]
 
@@ -21,8 +22,14 @@ local function calculateForgeOutcome(materialsUsed, itemCategory)
 
 	-- 1. TALLY THE BASE STATS & STABILITY
 	for matName, amount in pairs(materialsUsed) do
-		local state, coreMaterial = string.match(matName, "(%a+)_(%a+)")
+		-- FIXED: Pattern updated from (%a+) to ([%a%s]+) to support materials with spaces!
+		local state, coreMaterial = string.match(matName, "([%a%s]+)_([%a%s]+)")
 		if not coreMaterial then coreMaterial = matName end
+		
+		-- NAMESPACING FILTER: Strip out secret multi-world storage tags (e.g., "Iron_W2" -> "Iron")
+		if string.find(coreMaterial, "_W") then
+			coreMaterial = string.split(coreMaterial, "_W")[1]
+		end
 		
 		local matData = CraftingDictionary.Materials[coreMaterial]
 		
@@ -54,7 +61,7 @@ local function calculateForgeOutcome(materialsUsed, itemCategory)
 	-- 4. FINALIZE THE ITEM
 	local finalItem = {
 		Category = itemCategory,
-		Slot = materialsUsed._TargetSlot or "Chestplate", -- Assigns the specific armor slot
+		Slot = materialsUsed._TargetSlot or "Chestplate", 
 		HealthBoost = math.floor(baseStats.Health * randomFactor * armMod),
 		DamageBoost = math.floor(baseStats.Damage * randomFactor * wepMod),
 		StaminaBoost = math.floor(baseStats.Stamina * randomFactor),
@@ -62,7 +69,6 @@ local function calculateForgeOutcome(materialsUsed, itemCategory)
 		QualityRoll = string.format("%.2fx", randomFactor) 
 	}
 	
-	-- Clean up our hidden variable so it doesn't get saved to the datastore
 	materialsUsed._TargetSlot = nil 
 	
 	return finalItem
@@ -92,7 +98,6 @@ function ForgeManager.Init()
 			return false, "Not enough materials to refine."
 			
 		elseif actionType == "Forge" then
-			-- SECURITY: Check Minimum Materials
 			local totalMats = 0
 			for matName, amount in pairs(payload.Materials) do
 				if type(amount) == "number" then totalMats += amount end
@@ -103,17 +108,12 @@ function ForgeManager.Init()
 				return false, "Requires " .. minReq .. "+ materials!"
 			end
 			
-			-- 1. Attempt to spend the materials FIRST
 			local success = PlayerDataManager.SpendMaterials(player, payload.Materials)
 			if not success then return false, "Not enough materials!" end
 			
-			-- Pass the chosen slot into the materials table securely
 			payload.Materials._TargetSlot = payload.Slot
 			
-			-- 2. Run the math if they paid successfully
 			local newItem = calculateForgeOutcome(payload.Materials, payload.Category)
-			
-			-- 3. Save it to their unique database
 			local newId = PlayerDataManager.SaveForgedItem(player, newItem)
 			
 			return true, newItem

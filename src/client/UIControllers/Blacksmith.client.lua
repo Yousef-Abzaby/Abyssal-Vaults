@@ -1,11 +1,11 @@
---[[
-	================================================================================
-	FILE: BlacksmithController.client.lua
-	DESCRIPTION: Manages the Blacksmith NPC interactions for the Advanced Forge.
-	             Procedurally generates material sliders for RNG crafting and 
-	             handles the Refinery system for upgrading raw materials.
-	================================================================================
-]]
+-- [[
+-- 	================================================================================
+-- 	FILE: BlacksmithController.client.lua
+-- 	DESCRIPTION: Manages the Blacksmith NPC interactions for the Advanced Forge.
+-- 	             Upgraded with left-hand side tabs to allow players to view, forge,
+-- 	             and refine materials from World 1, World 2, or World 3 seamlessly!
+-- 	================================================================================
+-- ]]
 
 -- // DEPENDENCIES \\ --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,7 +18,7 @@ local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 local playerGui = player:WaitForChild("PlayerGui")
 
--- // NETWORKING & WALKIE-TALKIE \\ --
+-- // NETWORKING & SYSTEM INTERACTION \\ --
 local advancedCraft = ReplicatedStorage:WaitForChild("AdvancedCraftAction")
 local inventoryAction = ReplicatedStorage:WaitForChild("InventoryAction") 
 local closeMenusEvent = ReplicatedStorage:WaitForChild("CloseMenusEvent")
@@ -30,7 +30,22 @@ local prompt = blacksmithNPC:WaitForChild("ProximityPrompt", 10)
 
 -- // STATE TRACKING \\ --
 local currentTab = "Forge"
+local selectedWorldTab = 1 -- NEW: Tracks which world tab on the left side is active
 local currentForgeRecipe = {} 
+
+-- Dimension Filtering Dictionary
+local WORLD_MATERIAL_FILTER = {
+	[1] = { "Coal", "Iron", "Gold", "Emerald", "Ruby", "Sapphire", "Diamond" },
+	[2] = { "Brimstone", "Obsidian", "Hellfire Alloy", "Cursed Topaz", "Bloodstone", "Soul Quartz", "Infernal Core" },
+	[3] = { "Meteor Scrap", "Titanium", "Dark Matter", "Plasma Emerald", "Quantum Ruby", "Nebula Crystal", "Nova Core" }
+}
+
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("CraftingGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
 
 -- // PROCEDURAL UI SETUP \\ --
 local gui = Instance.new("ScreenGui")
@@ -38,9 +53,10 @@ gui.Name = "CraftingGui"
 gui.ResetOnSpawn = false
 gui.Parent = playerGui
 
+-- Expanded width from 450 to 580 to comfortably make room for the left side tabs
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 450, 0, 550)
+mainFrame.Size = UDim2.new(0, 580, 0, 550)
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 mainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
@@ -51,6 +67,19 @@ local mainCorner = Instance.new("UICorner")
 mainCorner.CornerRadius = UDim.new(0, 12)
 mainCorner.Parent = mainFrame
 
+-- Left Side World Tab Container
+local worldTabSidebar = Instance.new("Frame")
+worldTabSidebar.Name = "WorldTabSidebar"
+worldTabSidebar.Size = UDim2.new(0, 120, 1, -40)
+worldTabSidebar.Position = UDim2.new(0, 10, 0, 40)
+worldTabSidebar.BackgroundTransparency = 1
+worldTabSidebar.Parent = mainFrame
+
+local sidebarLayout = Instance.new("UIListLayout")
+sidebarLayout.Padding = UDim.new(0, 10)
+sidebarLayout.Parent = worldTabSidebar
+
+-- Header Close Button (Spans the entire frame width)
 local closeBtn = Instance.new("TextButton")
 closeBtn.Name = "CloseBtn"
 closeBtn.Size = UDim2.new(1, 0, 0, 40)
@@ -60,10 +89,11 @@ closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 closeBtn.Parent = mainFrame
 
+-- Top Horizontal Tab Container (Shifted right to account for the sidebar)
 local tabContainer = Instance.new("Frame")
 tabContainer.Name = "TabContainer"
-tabContainer.Size = UDim2.new(1, 0, 0, 40)
-tabContainer.Position = UDim2.new(0, 0, 0, 40)
+tabContainer.Size = UDim2.new(1, -140, 0, 40)
+tabContainer.Position = UDim2.new(0, 140, 0, 40)
 tabContainer.BackgroundTransparency = 1
 tabContainer.BorderSizePixel = 0
 tabContainer.Parent = mainFrame
@@ -71,7 +101,6 @@ tabContainer.Parent = mainFrame
 local forgeTab = Instance.new("TextButton")
 forgeTab.Name = "ForgeTab"
 forgeTab.Size = UDim2.new(0.5, 0, 1, 0)
-forgeTab.Position = UDim2.new(0, 0, 0, 0)
 forgeTab.BackgroundColor3 = Color3.fromRGB(45, 45, 50) 
 forgeTab.Text = "FORGE"
 forgeTab.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -92,10 +121,11 @@ refineTab.TextScaled = true
 refineTab.BorderSizePixel = 0
 refineTab.Parent = tabContainer
 
+-- Scrolling Content Window (Shifted right to account for the sidebar)
 local craftingList = Instance.new("ScrollingFrame")
 craftingList.Name = "CraftingList"
-craftingList.Size = UDim2.new(1, 0, 1, -80)
-craftingList.Position = UDim2.new(0, 0, 0, 80)
+craftingList.Size = UDim2.new(1, -150, 1, -90)
+craftingList.Position = UDim2.new(0, 140, 0, 80)
 craftingList.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
 craftingList.BorderSizePixel = 0
 craftingList.CanvasSize = UDim2.new(0, 0, 0, 0) 
@@ -286,6 +316,9 @@ function refreshBlacksmithUI()
 	local data = inventoryAction:InvokeServer("GetData")
 	if not data then return end
 	
+	-- Read the material array from our left-side active tab filter selection
+	local activeFilterList = WORLD_MATERIAL_FILTER[selectedWorldTab]
+	
 	for _, child in ipairs(craftingList:GetChildren()) do
 		if child:IsA("Frame") or child:IsA("TextButton") then child:Destroy() end
 	end
@@ -354,9 +387,12 @@ function refreshBlacksmithUI()
 
 		_G.UpdateForgePrediction = updatePredictionUI
 
-		-- 1. Build Sliders
+		-- Build Sliders matching the chosen sidebar tab filter
 		for matName, amount in pairs(data.Materials) do
-			createSlider(matName, amount)
+			local coreMatName = string.gsub(matName, "Refined_", "")
+			if table.find(activeFilterList, coreMatName) then
+				createSlider(matName, amount)
+			end
 		end
 		
 		-- 2. Build Slot Selector
@@ -466,12 +502,42 @@ function refreshBlacksmithUI()
 		
 	elseif currentTab == "Refine" then
 		for matName, amount in pairs(data.Materials) do
-			if not string.match(matName, "Refined_") then
+			if not string.match(matName, "Refined_") and table.find(activeFilterList, matName) then
 				createRefineButton(matName, amount)
 			end
 		end
 	end
 end
+
+-- // NEW: PROCEDURAL SIDEBAR GENERATION \\ --
+local worldButtonRefs = {}
+for wIndex = 1, 3 do
+	local wBtn = Instance.new("TextButton")
+	wBtn.Size = UDim2.new(1, 0, 0, 45)
+	wBtn.BackgroundColor3 = (wIndex == selectedWorldTab) and Color3.fromRGB(255, 150, 0) or Color3.fromRGB(45, 45, 50)
+	wBtn.Text = "WORLD " .. wIndex
+	wBtn.TextColor3 = (wIndex == selectedWorldTab) and Color3.fromRGB(20, 20, 20) or Color3.fromRGB(255, 255, 255)
+	wBtn.Font = Enum.Font.GothamBlack
+	wBtn.TextScaled = true
+	wBtn.Parent = worldTabSidebar
+	
+	local wCorner = Instance.new("UICorner")
+	wCorner.CornerRadius = UDim.new(0, 6)
+	wCorner.Parent = wBtn
+	
+	wBtn.Activated:Connect(function()
+		selectedWorldTab = wIndex
+		for index, btn in ipairs(worldButtonRefs) do
+			btn.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+			btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		end
+		wBtn.BackgroundColor3 = Color3.fromRGB(255, 150, 0)
+		wBtn.TextColor3 = Color3.fromRGB(20, 20, 20)
+		refreshBlacksmithUI()
+	end)
+	table.insert(worldButtonRefs, wBtn)
+end
+
 
 -- // EVENT CONNECTIONS \\ --
 forgeTab.Activated:Connect(function()

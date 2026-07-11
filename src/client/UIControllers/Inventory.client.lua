@@ -1,9 +1,9 @@
 --[[
 	================================================================================
 	FILE: InventoryController.client.lua
-	DESCRIPTION: Manages the Player's personal Inventory menu. Procedurally 
-	             generates the UI, displays owned materials, and generates stat 
-	             cards for RNG-forged gear allowing custom loadout equipping.
+	DESCRIPTION: Manages the Player's personal Inventory menu. Upgraded with 
+	             left-hand world tabs to filter dimensional materials, and 
+	             updated network routing to safely handle custom forged weapons.
 	================================================================================
 ]]
 
@@ -21,7 +21,21 @@ local craftAction = ReplicatedStorage:WaitForChild("CraftAction")
 local closeMenusEvent = ReplicatedStorage:WaitForChild("CloseMenusEvent")
 
 local currentTab = "Materials"
+local selectedWorldTab = 1 
 
+-- Dimension Filtering Dictionary (Matches the Blacksmith perfectly!)
+local WORLD_MATERIAL_FILTER = {
+	[1] = { "Coal", "Iron", "Gold", "Emerald", "Ruby", "Sapphire", "Diamond" },
+	[2] = { "Brimstone", "Obsidian", "Hellfire Alloy", "Cursed Topaz", "Bloodstone", "Soul Quartz", "Infernal Core" },
+	[3] = { "Meteor Scrap", "Titanium", "Dark Matter", "Plasma Emerald", "Quantum Ruby", "Nebula Crystal", "Nova Core" }
+}
+
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("InventoryGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
 
 -- // PROCEDURAL UI SETUP \\ --
 
@@ -30,7 +44,7 @@ inventoryGui.Name = "InventoryGui"
 inventoryGui.ResetOnSpawn = false
 inventoryGui.Parent = playerGui
 
--- The Unified Sidebar Button (Top of the Stack)
+-- The Unified Sidebar Button
 local openBtn = Instance.new("TextButton")
 openBtn.Name = "OpenInvBtn"
 openBtn.Size = UDim2.new(0, 150, 0, 50)
@@ -47,10 +61,10 @@ local btnCorner = Instance.new("UICorner")
 btnCorner.CornerRadius = UDim.new(0, 8)
 btnCorner.Parent = openBtn
 
--- Main Frame
+-- Expanded Main Frame to accommodate the sidebar (550 -> 680 width)
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 550, 0, 600)
+mainFrame.Size = UDim2.new(0, 680, 0, 600)
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 mainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
@@ -61,10 +75,23 @@ local mainCorner = Instance.new("UICorner")
 mainCorner.CornerRadius = UDim.new(0, 12)
 mainCorner.Parent = mainFrame
 
--- Tabs Container
+-- Left Side World Tab Container
+local worldTabSidebar = Instance.new("Frame")
+worldTabSidebar.Name = "WorldTabSidebar"
+worldTabSidebar.Size = UDim2.new(0, 120, 1, -20)
+worldTabSidebar.Position = UDim2.new(0, 10, 0, 10)
+worldTabSidebar.BackgroundTransparency = 1
+worldTabSidebar.Parent = mainFrame
+
+local sidebarLayout = Instance.new("UIListLayout")
+sidebarLayout.Padding = UDim.new(0, 10)
+sidebarLayout.Parent = worldTabSidebar
+
+-- Tabs Container (Shifted right for the sidebar)
 local tabContainer = Instance.new("Frame")
 tabContainer.Name = "TabContainer"
-tabContainer.Size = UDim2.new(1, 0, 0, 50)
+tabContainer.Size = UDim2.new(1, -140, 0, 50)
+tabContainer.Position = UDim2.new(0, 140, 0, 0)
 tabContainer.BackgroundTransparency = 1
 tabContainer.Parent = mainFrame
 
@@ -91,11 +118,11 @@ armorTab.TextScaled = true
 armorTab.BorderSizePixel = 0
 armorTab.Parent = tabContainer
 
--- Scrolling Grid for Items
+-- Scrolling Grid for Items (Shifted right for the sidebar)
 local gridFrame = Instance.new("ScrollingFrame")
 gridFrame.Name = "MaterialGrid"
-gridFrame.Size = UDim2.new(1, -20, 1, -70) 
-gridFrame.Position = UDim2.new(0, 10, 0, 60) 
+gridFrame.Size = UDim2.new(1, -150, 1, -60) 
+gridFrame.Position = UDim2.new(0, 140, 0, 50) 
 gridFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
 gridFrame.BorderSizePixel = 0
 gridFrame.ScrollBarThickness = 6
@@ -187,7 +214,13 @@ local function renderGearCard(uniqueId, itemData, isEquipped)
 	stats.Size = UDim2.new(1, 0, 0.4, 0)
 	stats.Position = UDim2.new(0, 0, 0.25, 0)
 	stats.BackgroundTransparency = 1
-	stats.Text = "HP: +" .. (itemData.HealthBoost or 0) .. "\nDMG: +" .. (itemData.DamageBoost or 0) .. "\nSTM: +" .. (itemData.StaminaBoost or 0)
+	
+	-- Dynamically read new stats like IncomeBoost!
+	local hp = itemData.HealthBoost or 0
+	local dmg = itemData.DamageBoost or 0
+	local inc = itemData.IncomeBoost or 0
+	
+	stats.Text = "HP: +" .. hp .. "\nDMG: +" .. dmg .. "\nINCOME: +" .. inc
 	stats.TextColor3 = Color3.fromRGB(150, 255, 150)
 	stats.Font = Enum.Font.GothamMedium
 	stats.TextScaled = true
@@ -216,16 +249,66 @@ local function renderGearCard(uniqueId, itemData, isEquipped)
 
 	equipBtn.Activated:Connect(function()
 		equipBtn.Text = "..."
+		local isWeapon = (itemData.Category == "Weapon")
 		local slotToEquip = itemData.Slot or "Chestplate"
 		
 		if isEquipped then
-			local success = craftAction:InvokeServer("UnequipArmor", uniqueId, slotToEquip)
+			local success = false
+			-- Safely split routing so Weapons go to the Weapon unequip channel
+			if isWeapon then
+				success = craftAction:InvokeServer("UnequipWeapon", uniqueId)
+			else
+				success = craftAction:InvokeServer("UnequipArmor", uniqueId, slotToEquip)
+			end
 			if success then refreshUI() end
 		else
-			local success = craftAction:InvokeServer("EquipArmor", uniqueId, slotToEquip)
+			local success = false
+			if isWeapon then
+				success = craftAction:InvokeServer("EquipWeapon", uniqueId)
+			else
+				success = craftAction:InvokeServer("EquipArmor", uniqueId, slotToEquip)
+			end
 			if success then refreshUI() end
 		end
 	end)
+end
+
+-- // PROCEDURAL SIDEBAR GENERATION \\ --
+local worldButtonRefs = {}
+for wIndex = 1, 3 do
+	local wBtn = Instance.new("TextButton")
+	wBtn.Size = UDim2.new(1, 0, 0, 45)
+	wBtn.BackgroundColor3 = (wIndex == selectedWorldTab) and Color3.fromRGB(255, 150, 0) or Color3.fromRGB(45, 45, 50)
+	wBtn.Text = "WORLD " .. wIndex
+	wBtn.TextColor3 = (wIndex == selectedWorldTab) and Color3.fromRGB(20, 20, 20) or Color3.fromRGB(255, 255, 255)
+	wBtn.Font = Enum.Font.GothamBlack
+	wBtn.TextScaled = true
+	wBtn.Parent = worldTabSidebar
+	
+	local wCorner = Instance.new("UICorner")
+	wCorner.CornerRadius = UDim.new(0, 6)
+	wCorner.Parent = wBtn
+	
+	wBtn.Activated:Connect(function()
+		selectedWorldTab = wIndex
+		for index, btn in ipairs(worldButtonRefs) do
+			btn.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+			btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		end
+		wBtn.BackgroundColor3 = Color3.fromRGB(255, 150, 0)
+		wBtn.TextColor3 = Color3.fromRGB(20, 20, 20)
+		
+		-- If they click a world tab while looking at Gear, gently swap them over to the Materials tab
+		if currentTab ~= "Materials" then
+			currentTab = "Materials"
+			materialsTab.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+			armorTab.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+			materialsTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+			armorTab.TextColor3 = Color3.fromRGB(200, 200, 200)
+		end
+		refreshUI()
+	end)
+	table.insert(worldButtonRefs, wBtn)
 end
 
 
@@ -235,17 +318,25 @@ function refreshUI()
 	local data = inventoryAction:InvokeServer("GetData")
 	if not data then return end
     
+	local activeFilterList = WORLD_MATERIAL_FILTER[selectedWorldTab]
+	
 	for _, child in ipairs(gridFrame:GetChildren()) do
 		if child:IsA("Frame") or child:IsA("TextButton") then child:Destroy() end
 	end
     
 	if currentTab == "Materials" then
 		gridLayout.CellSize = UDim2.new(0, 100, 0, 100) 
+		
+		-- Filter materials to only show what belongs in the selected World tab
 		for matName, amount in pairs(data.Materials) do
-			renderMaterial(matName, amount)
+			local coreMatName = string.gsub(matName, "Refined_", "")
+			if table.find(activeFilterList, coreMatName) then
+				renderMaterial(matName, amount)
+			end
 		end
         
 	elseif currentTab == "Armor" then
+		-- Gear is universal, so we show everything regardless of what World Tab is highlighted!
 		gridLayout.CellSize = UDim2.new(0, 150, 0, 200) 
 		
 		if data.UnlockedWeapons then

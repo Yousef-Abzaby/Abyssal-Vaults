@@ -21,18 +21,19 @@ local Services = script.Parent:WaitForChild("Services")
 -- We require all modules into memory BEFORE calling any .Init() functions. 
 -- This guarantees that if Module A needs to reference Module B during startup, 
 -- Module B is already compiled and available, preventing circular dependency crashes.
-local PlayerDataManager = require(Services:WaitForChild("PlayerDataManager"))
-local PlotManager       = require(Services:WaitForChild("PlotManager"))
-local EconomyManager    = require(Services:WaitForChild("EconomyManager"))
-local RebirthManager    = require(Services:WaitForChild("RebirthManager"))
-local PetManager        = require(Services:WaitForChild("PetManager"))
-local VaultManager      = require(Services:WaitForChild("VaultManager"))
-local CraftingManager   = require(Services:WaitForChild("CraftingManager"))
-local TeleportManager   = require(Services:WaitForChild("TeleportManager"))
-local ForgeManager      = require(Services:WaitForChild("ForgeManager"))
-local RaceManager       = require(Services:WaitForChild("RaceManager"))
+local PlayerDataManager        = require(Services:WaitForChild("PlayerDataManager"))
+local PlotManager              = require(Services:WaitForChild("PlotManager"))
+local EconomyManager   	  	   = require(Services:WaitForChild("EconomyManager"))
+local RebirthManager   		   = require(Services:WaitForChild("RebirthManager"))
+local PetManager       		   = require(Services:WaitForChild("PetManager"))
+local VaultManager     		   = require(Services:WaitForChild("VaultManager"))
+local CraftingManager  		   = require(Services:WaitForChild("CraftingManager"))
+local TeleportManager		   = require(Services:WaitForChild("TeleportManager"))
+local ForgeManager     		   = require(Services:WaitForChild("ForgeManager"))
+local RaceManager       	   = require(Services:WaitForChild("RaceManager"))
 local DailyRewardManager       = require(Services:WaitForChild("DailyRewardManager"))
-local QuestManager       = require(Services:WaitForChild("QuestManager"))
+local QuestManager             = require(Services:WaitForChild("QuestManager"))
+local WorldManager             = require(Services:WaitForChild("WorldManager"))
 
 -- ==========================================
 -- PHASE 2: SYSTEM INITIALIZATION
@@ -51,6 +52,7 @@ ForgeManager.Init()
 RaceManager.Init()
 DailyRewardManager.Init()
 QuestManager.Init()
+WorldManager.Init()
 
 -- ==========================================
 -- PHASE 3: GLOBAL EVENT ROUTING

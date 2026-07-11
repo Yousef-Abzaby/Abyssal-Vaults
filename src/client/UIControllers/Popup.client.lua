@@ -22,6 +22,13 @@ local playerGui = player:WaitForChild("PlayerGui")
 -- the visual alert. The client doesn't need to send any data back.
 local goldenOreAlert = ReplicatedStorage:WaitForChild("GoldenOreAlert")
 
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("PopupGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
+
 -- // UI INITIALIZATION \\ --
 -- Instead of relying on a pre-built GUI in StarterGui, we generate a hidden 
 -- container dynamically. This keeps the player's screen hierarchy clean.

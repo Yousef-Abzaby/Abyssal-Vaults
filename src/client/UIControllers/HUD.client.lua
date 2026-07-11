@@ -28,6 +28,12 @@ local COLOR_ACTIVE = Color3.fromRGB(50, 150, 255)
 local COLOR_EXHAUSTED = Color3.fromRGB(255, 120, 50) 
 local EXHAUSTION_THRESHOLD = 0.25 
 
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("HUDGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
 
 -- // PROCEDURAL UI SETUP \\ --
 

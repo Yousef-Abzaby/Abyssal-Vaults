@@ -26,6 +26,12 @@ local ARENA_RADIUS = 250
 local SMOOTH_DROP_INFO = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local lastKnownHealth = -1 
 
+-- // THE BULLETPROOF CLEANUP \\ --
+-- If an old version of this UI already exists, destroy it!
+local oldUI = playerGui:FindFirstChild("BossHealthGui")
+if oldUI then 
+    oldUI:Destroy() 
+end
 
 -- // PROCEDURAL UI SETUP \\ --
 local gui = Instance.new("ScreenGui")

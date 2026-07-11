@@ -15,6 +15,7 @@ function CraftingManager.ApplyGearStats(player)
 	if humanoid then
 		local totalBonusHealth = 0
 		local totalBonusStamina = 0
+		local totalIncomeBoost = 0 -- NEW: Track economy buffs from advanced materials
         
 		-- 1. TALLY ARMOR STATS
 		for piece, uniqueId in pairs(profile.Data.EquippedArmor) do
@@ -23,6 +24,7 @@ function CraftingManager.ApplyGearStats(player)
 				if itemData then
 					totalBonusHealth += (itemData.HealthBoost or 0)
 					totalBonusStamina += (itemData.StaminaBoost or 0)
+					totalIncomeBoost += (itemData.IncomeBoost or 0)
 				end
 			end
 		end
@@ -34,13 +36,13 @@ function CraftingManager.ApplyGearStats(player)
 		if equippedWeaponId then
 			weaponData = profile.Data.UnlockedWeapons[equippedWeaponId]
 			if weaponData then
-				-- We now add the weapon's HP and Stamina to the total!
 				totalBonusHealth += (weaponData.HealthBoost or 0)
 				totalBonusStamina += (weaponData.StaminaBoost or 0)
+				totalIncomeBoost += (weaponData.IncomeBoost or 0)
 			end
 		end
         
-		-- 3. APPLY HEALTH AND STAMINA TO PLAYER
+		-- 3. APPLY HEALTH, STAMINA, AND INCOME TO PLAYER
 		humanoid.MaxHealth = 100 + totalBonusHealth
 		humanoid.Health = humanoid.MaxHealth
         
@@ -48,33 +50,30 @@ function CraftingManager.ApplyGearStats(player)
 		character:SetAttribute("MaxStamina", finalMaxStamina)
 		character:SetAttribute("CurrentStamina", finalMaxStamina)
 		
+		-- Tag the player with their gear multiplier so EconomyManager can read it!
+		player:SetAttribute("GearIncomeBoost", totalIncomeBoost)
+		
 		-- 4. MANAGE THE PHYSICAL WEAPON (THE TOOL)
-		-- First, clear any existing swords out of their hands/inventory so they don't duplicate
 		local oldSwordBackpack = player.Backpack:FindFirstChild("VoidSword")
 		local oldSwordChar = character:FindFirstChild("VoidSword")
 		if oldSwordBackpack then oldSwordBackpack:Destroy() end
 		if oldSwordChar then oldSwordChar:Destroy() end
 		
-		-- If they actually have a weapon equipped in the database, give them the physical Tool!
 		if weaponData then
-			-- Look for the template sword in ReplicatedStorage
 			local swordTemplate = game:GetService("ReplicatedStorage"):FindFirstChild("VoidSword")
 			
 			if swordTemplate then
 				local newSword = swordTemplate:Clone()
-				-- Apply the forged damage directly to the tool so your combat script can read it
 				newSword:SetAttribute("DamageLevel", weaponData.DamageBoost)
-				-- Give it to the player so it appears in the hotbar!
 				newSword.Parent = player.Backpack
 			else
-				warn("Missing 'VoidSword' Tool in ReplicatedStorage! Please place your sword template there.")
+				warn("[CraftingManager] Missing 'VoidSword' Tool in ReplicatedStorage!")
 			end
 		end
 	end
 end
 
 function CraftingManager.Init()
-	-- The actual forging is handled by ForgeManager now, but we still handle Equipping here!
 	local craftAction = ReplicatedStorage:FindFirstChild("CraftAction")
 	if not craftAction then
 		craftAction = Instance.new("RemoteFunction")
@@ -87,8 +86,20 @@ function CraftingManager.Init()
 			local success, msg = PlayerDataManager.EquipArmor(player, arg1, arg2)
 			if success then CraftingManager.ApplyGearStats(player) end
 			return success, msg
+			
 		elseif action == "UnequipArmor" then
 			local success, msg = PlayerDataManager.UnequipArmor(player, arg2)
+			if success then CraftingManager.ApplyGearStats(player) end
+			return success, msg
+			
+		-- NEW: Added routing for Weapons!
+		elseif action == "EquipWeapon" then
+			local success, msg = PlayerDataManager.EquipWeapon(player, arg1)
+			if success then CraftingManager.ApplyGearStats(player) end
+			return success, msg
+			
+		elseif action == "UnequipWeapon" then
+			local success, msg = PlayerDataManager.UnequipWeapon(player)
 			if success then CraftingManager.ApplyGearStats(player) end
 			return success, msg
 		end
