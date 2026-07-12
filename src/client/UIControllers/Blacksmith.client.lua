@@ -2,8 +2,7 @@
 -- 	================================================================================
 -- 	FILE: BlacksmithController.client.lua
 -- 	DESCRIPTION: Manages the Blacksmith NPC interactions for the Advanced Forge.
--- 	             Upgraded with left-hand side tabs to allow players to view, forge,
--- 	             and refine materials from World 1, World 2, or World 3 seamlessly!
+-- 	             Upgraded with dynamic Category & Class-Weapon slot selectors!
 -- 	================================================================================
 -- ]]
 
@@ -24,16 +23,18 @@ local inventoryAction = ReplicatedStorage:WaitForChild("InventoryAction")
 local closeMenusEvent = ReplicatedStorage:WaitForChild("CloseMenusEvent")
 local CraftingDictionary = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CraftingDictionary"))
 
--- // NPC REFERENCE \\ --
 local blacksmithNPC = Workspace:WaitForChild("BlacksmithNPC")
 local prompt = blacksmithNPC:WaitForChild("ProximityPrompt", 10) 
 
 -- // STATE TRACKING \\ --
 local currentTab = "Forge"
-local selectedWorldTab = 1 -- NEW: Tracks which world tab on the left side is active
+local selectedWorldTab = 1 
 local currentForgeRecipe = {} 
 
--- Dimension Filtering Dictionary
+-- NEW: Category and Slot State Trackers
+local forgeCategory = "Armor" 
+local forgeSlot = "Helmet"
+
 local WORLD_MATERIAL_FILTER = {
 	[1] = { "Coal", "Iron", "Gold", "Emerald", "Ruby", "Sapphire", "Diamond" },
 	[2] = { "Brimstone", "Obsidian", "Hellfire Alloy", "Cursed Topaz", "Bloodstone", "Soul Quartz", "Infernal Core" },
@@ -41,7 +42,6 @@ local WORLD_MATERIAL_FILTER = {
 }
 
 -- // THE BULLETPROOF CLEANUP \\ --
--- If an old version of this UI already exists, destroy it!
 local oldUI = playerGui:FindFirstChild("CraftingGui")
 if oldUI then 
     oldUI:Destroy() 
@@ -53,7 +53,6 @@ gui.Name = "CraftingGui"
 gui.ResetOnSpawn = false
 gui.Parent = playerGui
 
--- Expanded width from 450 to 580 to comfortably make room for the left side tabs
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.Size = UDim2.new(0, 580, 0, 550)
@@ -67,7 +66,6 @@ local mainCorner = Instance.new("UICorner")
 mainCorner.CornerRadius = UDim.new(0, 12)
 mainCorner.Parent = mainFrame
 
--- Left Side World Tab Container
 local worldTabSidebar = Instance.new("Frame")
 worldTabSidebar.Name = "WorldTabSidebar"
 worldTabSidebar.Size = UDim2.new(0, 120, 1, -40)
@@ -79,7 +77,6 @@ local sidebarLayout = Instance.new("UIListLayout")
 sidebarLayout.Padding = UDim.new(0, 10)
 sidebarLayout.Parent = worldTabSidebar
 
--- Header Close Button (Spans the entire frame width)
 local closeBtn = Instance.new("TextButton")
 closeBtn.Name = "CloseBtn"
 closeBtn.Size = UDim2.new(1, 0, 0, 40)
@@ -89,28 +86,23 @@ closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 closeBtn.Parent = mainFrame
 
--- Top Horizontal Tab Container (Shifted right to account for the sidebar)
 local tabContainer = Instance.new("Frame")
 tabContainer.Name = "TabContainer"
 tabContainer.Size = UDim2.new(1, -140, 0, 40)
 tabContainer.Position = UDim2.new(0, 140, 0, 40)
 tabContainer.BackgroundTransparency = 1
-tabContainer.BorderSizePixel = 0
 tabContainer.Parent = mainFrame
 
 local forgeTab = Instance.new("TextButton")
-forgeTab.Name = "ForgeTab"
 forgeTab.Size = UDim2.new(0.5, 0, 1, 0)
 forgeTab.BackgroundColor3 = Color3.fromRGB(45, 45, 50) 
 forgeTab.Text = "FORGE"
 forgeTab.TextColor3 = Color3.fromRGB(255, 255, 255)
 forgeTab.Font = Enum.Font.GothamBold
 forgeTab.TextScaled = true
-forgeTab.BorderSizePixel = 0
 forgeTab.Parent = tabContainer
 
 local refineTab = Instance.new("TextButton")
-refineTab.Name = "RefineTab"
 refineTab.Size = UDim2.new(0.5, 0, 1, 0)
 refineTab.Position = UDim2.new(0.5, 0, 0, 0)
 refineTab.BackgroundColor3 = Color3.fromRGB(35, 35, 40) 
@@ -118,12 +110,9 @@ refineTab.Text = "REFINE"
 refineTab.TextColor3 = Color3.fromRGB(200, 200, 200)
 refineTab.Font = Enum.Font.GothamBold
 refineTab.TextScaled = true
-refineTab.BorderSizePixel = 0
 refineTab.Parent = tabContainer
 
--- Scrolling Content Window (Shifted right to account for the sidebar)
 local craftingList = Instance.new("ScrollingFrame")
-craftingList.Name = "CraftingList"
 craftingList.Size = UDim2.new(1, -150, 1, -90)
 craftingList.Position = UDim2.new(0, 140, 0, 80)
 craftingList.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
@@ -138,20 +127,8 @@ listLayout.Parent = craftingList
 listLayout.Padding = UDim.new(0, 10)
 listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
-local listPadding = Instance.new("UIPadding")
-listPadding.PaddingTop = UDim.new(0, 10)
-listPadding.Parent = craftingList
 
-
--- // MENU TOGGLE SYNC \\ --
-closeMenusEvent.Event:Connect(function(openedMenuName)
-	if openedMenuName ~= "Crafting" then
-		mainFrame.Visible = false
-	end
-end)
-
-
--- // PROCEDURAL BUILDERS \\ --
+-- // PROCEDURAL SLIDERS \\ --
 local function createSlider(matName, maxAmount)
 	if maxAmount <= 0 then return end
 	currentForgeRecipe[matName] = 0
@@ -196,7 +173,6 @@ local function createSlider(matName, maxAmount)
 	local sliderFill = Instance.new("Frame")
 	sliderFill.Size = UDim2.new(0, 0, 1, 0)
 	sliderFill.BackgroundColor3 = Color3.fromRGB(255, 150, 0) 
-	sliderFill.BorderSizePixel = 0
 	sliderFill.Parent = sliderTrack
 	
 	local fillCorner = Instance.new("UICorner")
@@ -216,7 +192,6 @@ local function createSlider(matName, maxAmount)
 		if not isDragging then return end
 		local relativeX = mouse.X - sliderTrack.AbsolutePosition.X
 		local percentage = math.clamp(relativeX / sliderTrack.AbsoluteSize.X, 0, 1)
-		
 		sliderFill.Size = UDim2.new(percentage, 0, 1, 0)
 		
 		local selectedAmount = math.floor(percentage * maxAmount)
@@ -226,22 +201,9 @@ local function createSlider(matName, maxAmount)
 		if _G.UpdateForgePrediction then _G.UpdateForgePrediction() end
 	end
 
-	dragButton.MouseButton1Down:Connect(function()
-		isDragging = true
-		updateSlider()
-	end)
-
-	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			isDragging = false
-		end
-	end)
-
-	UserInputService.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement then
-			updateSlider()
-		end
-	end)
+	dragButton.MouseButton1Down:Connect(function() isDragging = true; updateSlider() end)
+	UserInputService.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then isDragging = false end end)
+	UserInputService.InputChanged:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseMovement then updateSlider() end end)
 end
 
 local function createRefineButton(matName, amount)
@@ -263,7 +225,6 @@ local function createRefineButton(matName, amount)
 	info.Text = matName .. " (Owned: " .. amount .. ")\nCost: 10 = 1 Refined"
 	info.TextColor3 = Color3.fromRGB(255, 255, 255)
 	info.Font = Enum.Font.GothamBold
-	info.TextXAlignment = Enum.TextXAlignment.Left
 	info.TextScaled = true
 	info.Parent = frame
 
@@ -282,19 +243,9 @@ local function createRefineButton(matName, amount)
 	btnCorner.Parent = btn
 
 	btn.Activated:Connect(function()
-		if amount < 10 then
-			btn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-			btn.Text = "Need 10!"
-			task.wait(1)
-			btn.Text = "Refine"
-			btn.BackgroundColor3 = Color3.fromRGB(50, 150, 255)
-			return
-		end
-		
+		if amount < 10 then return end
 		btn.Text = "..."
-		local payload = { Material = matName, Amount = 10 }
-		local success, msg = advancedCraft:InvokeServer("Refine", payload)
-		
+		local success, msg = advancedCraft:InvokeServer("Refine", { Material = matName, Amount = 10 })
 		if success then
 			btn.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
 			btn.Text = "Success!"
@@ -316,7 +267,6 @@ function refreshBlacksmithUI()
 	local data = inventoryAction:InvokeServer("GetData")
 	if not data then return end
 	
-	-- Read the material array from our left-side active tab filter selection
 	local activeFilterList = WORLD_MATERIAL_FILTER[selectedWorldTab]
 	
 	for _, child in ipairs(craftingList:GetChildren()) do
@@ -326,11 +276,10 @@ function refreshBlacksmithUI()
 	if currentTab == "Forge" then
 		currentForgeRecipe = {}
 		
-		-- // THE PREDICTION TRACKER \\ --
+		-- // PREDICTION UI \\ --
 		local predictionContainer = Instance.new("Frame")
 		predictionContainer.Size = UDim2.new(0.95, 0, 0, 70)
 		predictionContainer.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
-		predictionContainer.BorderSizePixel = 0
 		predictionContainer.Parent = craftingList
 		
 		local predCorner = Instance.new("UICorner")
@@ -346,7 +295,7 @@ function refreshBlacksmithUI()
 		predictionLabel.TextScaled = true
 		predictionLabel.Parent = predictionContainer
 
-		local function updatePredictionUI()
+		_G.UpdateForgePrediction = function()
 			local totalItems = 0
 			local totalStability = 0
 
@@ -373,21 +322,10 @@ function refreshBlacksmithUI()
 			local averageStability = totalStability / totalItems
 			local minRoll = math.clamp(averageStability * 0.5, 0.1, 1.2)
 			local maxRoll = math.clamp(1.0 + (1.0 - averageStability), 1.1, 2.5)
-
-			if averageStability < 0.4 then
-				predictionLabel.TextColor3 = Color3.fromRGB(255, 100, 100) 
-			elseif averageStability > 0.8 then
-				predictionLabel.TextColor3 = Color3.fromRGB(100, 255, 100) 
-			else
-				predictionLabel.TextColor3 = Color3.fromRGB(255, 200, 50)  
-			end
-
 			predictionLabel.Text = string.format("Expected Quality Range:\n%.2fx — %.2fx", minRoll, maxRoll)
 		end
 
-		_G.UpdateForgePrediction = updatePredictionUI
-
-		-- Build Sliders matching the chosen sidebar tab filter
+		-- Generate Sliders
 		for matName, amount in pairs(data.Materials) do
 			local coreMatName = string.gsub(matName, "Refined_", "")
 			if table.find(activeFilterList, coreMatName) then
@@ -395,110 +333,141 @@ function refreshBlacksmithUI()
 			end
 		end
 		
-		-- 2. Build Slot Selector
-		local selectedArmorSlot = "Helmet" 
+		-- // DYNAMIC CATEGORY & SLOT SELECTOR \\ --
+		local catContainer = Instance.new("Frame")
+		catContainer.Size = UDim2.new(0.95, 0, 0, 40)
+		catContainer.BackgroundTransparency = 1
+		catContainer.Parent = craftingList
 		
+		-- FIXED: Swapped SpaceBetween for Center + Padding
+		local catLayout = Instance.new("UIListLayout")
+		catLayout.FillDirection = Enum.FillDirection.Horizontal
+		catLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		catLayout.Padding = UDim.new(0, 15)
+		catLayout.Parent = catContainer
+		
+		local armorCatBtn = Instance.new("TextButton")
+		armorCatBtn.Size = UDim2.new(0.48, 0, 1, 0)
+		armorCatBtn.BackgroundColor3 = (forgeCategory == "Armor") and Color3.fromRGB(255, 100, 50) or Color3.fromRGB(40, 40, 45)
+		armorCatBtn.Text = "ARMOR"
+		armorCatBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		armorCatBtn.Font = Enum.Font.GothamBlack
+		armorCatBtn.TextScaled = true
+		armorCatBtn.Parent = catContainer
+		Instance.new("UICorner", armorCatBtn).CornerRadius = UDim.new(0, 6)
+		
+		local weaponCatBtn = Instance.new("TextButton")
+		weaponCatBtn.Size = UDim2.new(0.48, 0, 1, 0)
+		weaponCatBtn.BackgroundColor3 = (forgeCategory == "Weapon") and Color3.fromRGB(200, 50, 50) or Color3.fromRGB(40, 40, 45)
+		weaponCatBtn.Text = "WEAPON"
+		weaponCatBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		weaponCatBtn.Font = Enum.Font.GothamBlack
+		weaponCatBtn.TextScaled = true
+		weaponCatBtn.Parent = catContainer
+		Instance.new("UICorner", weaponCatBtn).CornerRadius = UDim.new(0, 6)
+
 		local slotContainer = Instance.new("Frame")
 		slotContainer.Size = UDim2.new(0.95, 0, 0, 40)
 		slotContainer.BackgroundTransparency = 1
 		slotContainer.Parent = craftingList
 		
-		local slots = {"Helmet", "Chestplate", "Leggings", "Boots"}
-		local slotButtons = {}
-		
-		for i, slotName in ipairs(slots) do
-			local btn = Instance.new("TextButton")
-			btn.Size = UDim2.new(0.23, 0, 1, 0)
-			btn.Position = UDim2.new((i-1) * 0.25, 0, 0, 0) 
-			btn.BackgroundColor3 = (slotName == selectedArmorSlot) and Color3.fromRGB(50, 150, 255) or Color3.fromRGB(40, 40, 45)
-			btn.Text = slotName
-			btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-			btn.Font = Enum.Font.GothamBold
-			btn.TextScaled = true
-			btn.Parent = slotContainer
+		-- FIXED: Swapped SpaceBetween for Center + Padding
+		local slotLayout = Instance.new("UIListLayout")
+		slotLayout.FillDirection = Enum.FillDirection.Horizontal
+		slotLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		slotLayout.Padding = UDim.new(0, 10)
+		slotLayout.Parent = slotContainer
+
+		local function buildSlotButtons()
+			for _, child in ipairs(slotContainer:GetChildren()) do
+				if child:IsA("TextButton") then child:Destroy() end
+			end
 			
-			local sCorner = Instance.new("UICorner")
-			sCorner.CornerRadius = UDim.new(0, 6)
-			sCorner.Parent = btn
+			local activeSlotsList = (forgeCategory == "Armor") and {"Helmet", "Chestplate", "Leggings", "Boots"} or {"Sword", "Staff", "Shield", "Bow", "Book"}
 			
-			btn.Activated:Connect(function()
-				selectedArmorSlot = slotName
-				for _, otherBtn in ipairs(slotButtons) do
-					otherBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
-				end
-				btn.BackgroundColor3 = Color3.fromRGB(50, 150, 255)
-			end)
-			table.insert(slotButtons, btn)
+			if not table.find(activeSlotsList, forgeSlot) then
+				forgeSlot = activeSlotsList[1]
+			end
+			
+			local btnWidth = (#activeSlotsList == 4) and 0.22 or 0.18
+			local slotBtns = {}
+			
+			for i, sName in ipairs(activeSlotsList) do
+				local btn = Instance.new("TextButton")
+				btn.Size = UDim2.new(btnWidth, 0, 1, 0)
+				btn.BackgroundColor3 = (sName == forgeSlot) and Color3.fromRGB(50, 150, 255) or Color3.fromRGB(40, 40, 45)
+				btn.Text = sName
+				btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+				btn.Font = Enum.Font.GothamBold
+				btn.TextScaled = true
+				btn.Parent = slotContainer
+				Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+				
+				btn.Activated:Connect(function()
+					forgeSlot = sName
+					for _, b in ipairs(slotBtns) do b.BackgroundColor3 = Color3.fromRGB(40, 40, 45) end
+					btn.BackgroundColor3 = Color3.fromRGB(50, 150, 255)
+				end)
+				table.insert(slotBtns, btn)
+			end
 		end
-
-		-- 3. Build Forge Buttons
-		local buttonContainer = Instance.new("Frame")
-		buttonContainer.Size = UDim2.new(0.95, 0, 0, 60)
-		buttonContainer.BackgroundTransparency = 1
-		buttonContainer.Parent = craftingList
-
-		local forgeArmorBtn = Instance.new("TextButton")
-		forgeArmorBtn.Size = UDim2.new(0.48, 0, 1, 0)
-		forgeArmorBtn.BackgroundColor3 = Color3.fromRGB(255, 100, 50)
-		forgeArmorBtn.Text = "FORGE ARMOR"
-		forgeArmorBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		forgeArmorBtn.Font = Enum.Font.GothamBlack
-		forgeArmorBtn.TextScaled = true
-		forgeArmorBtn.Parent = buttonContainer
 		
-		local faCorner = Instance.new("UICorner")
-		faCorner.CornerRadius = UDim.new(0, 8)
-		faCorner.Parent = forgeArmorBtn
+		buildSlotButtons()
+		
+		armorCatBtn.Activated:Connect(function()
+			forgeCategory = "Armor"
+			armorCatBtn.BackgroundColor3 = Color3.fromRGB(255, 100, 50)
+			weaponCatBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
+			buildSlotButtons()
+		end)
+		
+		weaponCatBtn.Activated:Connect(function()
+			forgeCategory = "Weapon"
+			weaponCatBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+			armorCatBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
+			buildSlotButtons()
+		end)
 
-		local forgeWeaponBtn = Instance.new("TextButton")
-		forgeWeaponBtn.Size = UDim2.new(0.48, 0, 1, 0)
-		forgeWeaponBtn.Position = UDim2.new(0.52, 0, 0, 0)
-		forgeWeaponBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50) 
-		forgeWeaponBtn.Text = "FORGE WEAPON"
-		forgeWeaponBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		forgeWeaponBtn.Font = Enum.Font.GothamBlack
-		forgeWeaponBtn.TextScaled = true
-		forgeWeaponBtn.Parent = buttonContainer
+		-- // THE MASTER FORGE BUTTON \\ --
+		local masterForgeBtn = Instance.new("TextButton")
+		masterForgeBtn.Size = UDim2.new(0.95, 0, 0, 60)
+		masterForgeBtn.BackgroundColor3 = Color3.fromRGB(50, 200, 100)
+		masterForgeBtn.Text = "FORGE ITEM"
+		masterForgeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		masterForgeBtn.Font = Enum.Font.GothamBlack
+		masterForgeBtn.TextScaled = true
+		masterForgeBtn.Parent = craftingList
+		Instance.new("UICorner", masterForgeBtn).CornerRadius = UDim.new(0, 8)
 		
-		local fwCorner = Instance.new("UICorner")
-		fwCorner.CornerRadius = UDim.new(0, 8)
-		fwCorner.Parent = forgeWeaponBtn
-		
-		local function handleForge(category, btn, defaultColor)
+		masterForgeBtn.Activated:Connect(function()
 			local totalMats = 0
 			for _, amount in pairs(currentForgeRecipe) do totalMats += amount end
 			
 			local minReq = CraftingDictionary.MINIMUM_FORGE_AMOUNT or 20
 			if totalMats < minReq then
-				btn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-				btn.Text = "Need " .. minReq .. "+ Mats!"
+				masterForgeBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+				masterForgeBtn.Text = "Need " .. minReq .. "+ Mats!"
 				task.wait(1.5)
-				btn.BackgroundColor3 = defaultColor
-				btn.Text = "FORGE " .. string.upper(category)
+				masterForgeBtn.BackgroundColor3 = Color3.fromRGB(50, 200, 100)
+				masterForgeBtn.Text = "FORGE ITEM"
 				return
 			end
 
-			local activeSlot = (category == "Weapon") and "Weapon" or selectedArmorSlot
-			local payload = { Category = category, Slot = activeSlot, Materials = currentForgeRecipe }
-			
+			local payload = { Category = forgeCategory, Slot = forgeSlot, Materials = currentForgeRecipe }
 			local success, result = advancedCraft:InvokeServer("Forge", payload)
 
 			if success then
-				btn.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
-				btn.Text = "FORGED! Quality: " .. result.QualityRoll
+				masterForgeBtn.Text = "FORGED! Quality: " .. result.QualityRoll
 				task.wait(1.5)
 				refreshBlacksmithUI()
 			else
-				btn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-				btn.Text = result or "Failed!"
+				masterForgeBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+				masterForgeBtn.Text = result or "Failed!"
 				task.wait(1.5)
-				btn.BackgroundColor3 = defaultColor
-				btn.Text = "FORGE " .. string.upper(category)
+				masterForgeBtn.BackgroundColor3 = Color3.fromRGB(50, 200, 100)
+				masterForgeBtn.Text = "FORGE ITEM"
 			end
-		end
-
-		forgeArmorBtn.Activated:Connect(function() handleForge("Armor", forgeArmorBtn, Color3.fromRGB(255, 100, 50)) end)
-		forgeWeaponBtn.Activated:Connect(function() handleForge("Weapon", forgeWeaponBtn, Color3.fromRGB(200, 50, 50)) end)
+		end)
 		
 	elseif currentTab == "Refine" then
 		for matName, amount in pairs(data.Materials) do
@@ -509,7 +478,7 @@ function refreshBlacksmithUI()
 	end
 end
 
--- // NEW: PROCEDURAL SIDEBAR GENERATION \\ --
+-- // SIDEBAR TABS \\ --
 local worldButtonRefs = {}
 for wIndex = 1, 3 do
 	local wBtn = Instance.new("TextButton")
@@ -520,10 +489,7 @@ for wIndex = 1, 3 do
 	wBtn.Font = Enum.Font.GothamBlack
 	wBtn.TextScaled = true
 	wBtn.Parent = worldTabSidebar
-	
-	local wCorner = Instance.new("UICorner")
-	wCorner.CornerRadius = UDim.new(0, 6)
-	wCorner.Parent = wBtn
+	Instance.new("UICorner", wBtn).CornerRadius = UDim.new(0, 6)
 	
 	wBtn.Activated:Connect(function()
 		selectedWorldTab = wIndex
@@ -538,17 +504,9 @@ for wIndex = 1, 3 do
 	table.insert(worldButtonRefs, wBtn)
 end
 
-
 -- // EVENT CONNECTIONS \\ --
-forgeTab.Activated:Connect(function()
-	currentTab = "Forge"
-	refreshBlacksmithUI()
-end)
-
-refineTab.Activated:Connect(function()
-	currentTab = "Refine"
-	refreshBlacksmithUI()
-end)
+forgeTab.Activated:Connect(function() currentTab = "Forge"; refreshBlacksmithUI() end)
+refineTab.Activated:Connect(function() currentTab = "Refine"; refreshBlacksmithUI() end)
 
 if prompt then
 	prompt.Triggered:Connect(function(triggeringPlayer)
@@ -560,6 +518,4 @@ if prompt then
 	end)
 end
 
-closeBtn.Activated:Connect(function()
-	mainFrame.Visible = false
-end)
+closeBtn.Activated:Connect(function() mainFrame.Visible = false end)

@@ -1,9 +1,9 @@
 --[[
 	================================================================================
 	FILE: ForgeManager.lua
-	DESCRIPTION: Handles the complex math for combining multiple materials, calculating 
-	             weighted RNG based on material stability, and returning custom gear.
-	             Upgraded to safely handle multi-word advanced world materials.
+	DESCRIPTION: Handles the complex math for combining multiple materials.
+	             Upgraded to support Class-Specific RPG Weapons! (Staffs, Bows, etc.)
+	             Applies unique stat multipliers based on the specific weapon forged.
 	================================================================================
 ]]
 
@@ -22,11 +22,9 @@ local function calculateForgeOutcome(materialsUsed, itemCategory)
 
 	-- 1. TALLY THE BASE STATS & STABILITY
 	for matName, amount in pairs(materialsUsed) do
-		-- FIXED: Pattern updated from (%a+) to ([%a%s]+) to support materials with spaces!
 		local state, coreMaterial = string.match(matName, "([%a%s]+)_([%a%s]+)")
 		if not coreMaterial then coreMaterial = matName end
 		
-		-- NAMESPACING FILTER: Strip out secret multi-world storage tags (e.g., "Iron_W2" -> "Iron")
 		if string.find(coreMaterial, "_W") then
 			coreMaterial = string.split(coreMaterial, "_W")[1]
 		end
@@ -46,25 +44,49 @@ local function calculateForgeOutcome(materialsUsed, itemCategory)
 		end
 	end
 
-	-- 2. CALCULATE THE RNG GAMBLE 
+	-- 2. CALCULATE THE RNG GAMBLE
 	local averageStability = totalStability / math.max(totalItems, 1)
-	
 	local minRoll = math.clamp(averageStability * 0.5, 0.1, 1.2)
 	local maxRoll = math.clamp(1.0 + (1.0 - averageStability), 1.1, 2.5)
-	
 	local randomFactor = minRoll + math.random() * (maxRoll - minRoll)
 	
-	-- 3. APPLY CATEGORY PENALTIES
-	local wepMod = (itemCategory == "Weapon") and 1.5 or 0.5
-	local armMod = (itemCategory == "Armor") and 1.5 or 0.5
+	-- 3. APPLY CATEGORY & CLASS-WEAPON PENALTIES
+	local wepMod = 0.5
+	local armMod = 0.5
+	local healthMod = 1.0
+	local stamMod = 1.0
+
+	if itemCategory == "Armor" then
+		armMod = 1.5
+	elseif itemCategory == "Weapon" then
+		local wType = materialsUsed._TargetSlot
+		
+		-- RPG Weapon Scaling Profiles!
+		if wType == "Shield" then
+			armMod = 1.5  -- Shields give bonus health like armor
+			wepMod = 0.8  -- Lower damage output
+		elseif wType == "Bow" then
+			stamMod = 1.5 -- Bows give high mobility (Stamina)
+			wepMod = 1.2
+		elseif wType == "Staff" then
+			wepMod = 1.7  -- Massive magic damage
+			armMod = 0.2  -- Very squishy (Glass Cannon)
+		elseif wType == "Book" then
+			stamMod = 1.3
+			healthMod = 1.2 -- Support buffs
+			wepMod = 0.9
+		else -- Default Sword
+			wepMod = 1.5
+		end
+	end
 
 	-- 4. FINALIZE THE ITEM
 	local finalItem = {
 		Category = itemCategory,
 		Slot = materialsUsed._TargetSlot or "Chestplate", 
-		HealthBoost = math.floor(baseStats.Health * randomFactor * armMod),
+		HealthBoost = math.floor(baseStats.Health * randomFactor * armMod * healthMod),
 		DamageBoost = math.floor(baseStats.Damage * randomFactor * wepMod),
-		StaminaBoost = math.floor(baseStats.Stamina * randomFactor),
+		StaminaBoost = math.floor(baseStats.Stamina * randomFactor * stamMod),
 		IncomeBoost = math.floor(baseStats.Income * randomFactor),
 		QualityRoll = string.format("%.2fx", randomFactor) 
 	}

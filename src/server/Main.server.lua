@@ -34,6 +34,8 @@ local RaceManager       	   = require(Services:WaitForChild("RaceManager"))
 local DailyRewardManager       = require(Services:WaitForChild("DailyRewardManager"))
 local QuestManager             = require(Services:WaitForChild("QuestManager"))
 local WorldManager             = require(Services:WaitForChild("WorldManager"))
+local ClassManager 			   = require(Services:WaitForChild("ClassManager"))
+local ArenaManager 			   = require(Services:WaitForChild("ArenaManager"))
 
 -- ==========================================
 -- PHASE 2: SYSTEM INITIALIZATION
@@ -53,6 +55,8 @@ RaceManager.Init()
 DailyRewardManager.Init()
 QuestManager.Init()
 WorldManager.Init()
+ClassManager.Init()
+ArenaManager.Init()
 
 -- ==========================================
 -- PHASE 3: GLOBAL EVENT ROUTING

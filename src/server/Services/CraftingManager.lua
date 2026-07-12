@@ -5,6 +5,16 @@ local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"
 
 local CraftingManager = {}
 
+-- Maps the player's class to the specific Tool name stored in ReplicatedStorage
+local CLASS_WEAPONS = {
+	["Warrior"] = "VoidSword",
+	["Mage"]    = "VoidStaff",
+	["Paladin"] = "VoidShield",
+	["Archer"]  = "VoidBow",
+	["Healer"]  = "HolyBook",
+	["None"]    = "VoidSword" -- Default fallback
+}
+
 -- Applies the custom RNG stats of equipped gear directly to the character
 function CraftingManager.ApplyGearStats(player)
 	local profile = PlayerDataManager.GetProfile(player)
@@ -15,7 +25,7 @@ function CraftingManager.ApplyGearStats(player)
 	if humanoid then
 		local totalBonusHealth = 0
 		local totalBonusStamina = 0
-		local totalIncomeBoost = 0 -- NEW: Track economy buffs from advanced materials
+		local totalIncomeBoost = 0 
         
 		-- 1. TALLY ARMOR STATS
 		for piece, uniqueId in pairs(profile.Data.EquippedArmor) do
@@ -43,31 +53,45 @@ function CraftingManager.ApplyGearStats(player)
 		end
         
 		-- 3. APPLY HEALTH, STAMINA, AND INCOME TO PLAYER
-		humanoid.MaxHealth = 100 + totalBonusHealth
+		local classHealthMult = character:GetAttribute("ClassHealthMultiplier") or 1.0
+		local classStaminaBoost = character:GetAttribute("ClassStaminaBoost") or 0
+		
+		humanoid.MaxHealth = math.floor((100 + totalBonusHealth) * classHealthMult)
 		humanoid.Health = humanoid.MaxHealth
         
-		local finalMaxStamina = math.max(20, 100 + totalBonusStamina)
+		local finalMaxStamina = math.max(20, 100 + totalBonusStamina + classStaminaBoost)
 		character:SetAttribute("MaxStamina", finalMaxStamina)
 		character:SetAttribute("CurrentStamina", finalMaxStamina)
 		
-		-- Tag the player with their gear multiplier so EconomyManager can read it!
 		player:SetAttribute("GearIncomeBoost", totalIncomeBoost)
 		
 		-- 4. MANAGE THE PHYSICAL WEAPON (THE TOOL)
-		local oldSwordBackpack = player.Backpack:FindFirstChild("VoidSword")
-		local oldSwordChar = character:FindFirstChild("VoidSword")
-		if oldSwordBackpack then oldSwordBackpack:Destroy() end
-		if oldSwordChar then oldSwordChar:Destroy() end
+		-- Loop through all possible class weapons and destroy them so they don't duplicate when switching classes
+		for _, toolName in pairs(CLASS_WEAPONS) do
+			local oldBackpackTool = player.Backpack:FindFirstChild(toolName)
+			local oldCharTool = character:FindFirstChild(toolName)
+			if oldBackpackTool then oldBackpackTool:Destroy() end
+			if oldCharTool then oldCharTool:Destroy() end
+		end
 		
 		if weaponData then
-			local swordTemplate = game:GetService("ReplicatedStorage"):FindFirstChild("VoidSword")
+			-- Read the current class, and find the corresponding weapon name
+			local currentClass = character:GetAttribute("PlayerClass") or "None"
+			local targetToolName = CLASS_WEAPONS[currentClass]
 			
-			if swordTemplate then
-				local newSword = swordTemplate:Clone()
-				newSword:SetAttribute("DamageLevel", weaponData.DamageBoost)
-				newSword.Parent = player.Backpack
-			else
-				warn("[CraftingManager] Missing 'VoidSword' Tool in ReplicatedStorage!")
+			local weaponTemplate = game:GetService("ReplicatedStorage"):FindFirstChild(targetToolName)
+			
+			-- Fallback to VoidSword if you haven't built the specific class weapon yet
+			if not weaponTemplate then
+				warn("[CraftingManager] Missing '" .. targetToolName .. "' in ReplicatedStorage! Falling back to VoidSword.")
+				weaponTemplate = game:GetService("ReplicatedStorage"):FindFirstChild("VoidSword")
+			end
+			
+			if weaponTemplate then
+				local newWeapon = weaponTemplate:Clone()
+				-- Apply the forged damage directly to the tool so your combat script can read it
+				newWeapon:SetAttribute("DamageLevel", weaponData.DamageBoost)
+				newWeapon.Parent = player.Backpack
 			end
 		end
 	end
@@ -92,7 +116,6 @@ function CraftingManager.Init()
 			if success then CraftingManager.ApplyGearStats(player) end
 			return success, msg
 			
-		-- NEW: Added routing for Weapons!
 		elseif action == "EquipWeapon" then
 			local success, msg = PlayerDataManager.EquipWeapon(player, arg1)
 			if success then CraftingManager.ApplyGearStats(player) end

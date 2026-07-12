@@ -25,8 +25,17 @@ local ProfileTemplate = {
 	Cash = 0,
 	Rebirths = 0,
 	CurrentWorld = 1,
-	MaxUnlockedWorld = 1, -- Added to track highest world progression milestones
+	MaxUnlockedWorld = 1,
 	Race = "Human",
+	CurrentClass = "None",
+	ClassLevel = 1,
+	UnlockedClasses = {
+		Warrior = false,
+		Mage = false,
+		Paladin = false,
+		Archer = false,
+		Healer = false
+	},
 	VoidCrystals = 0,
 	DailyStreak = 1,
 	LastClaimTime = 0,
@@ -329,6 +338,18 @@ function PlayerDataManager.AttemptRebirth(player, cost)
 	end
     
 	return false, 0
+end
+
+-- // CLASS PROGRESSION LOGIC \\ --
+function PlayerDataManager.UnlockClass(player, className)
+	local profile = Profiles[player]
+	if profile then
+		if profile.Data.UnlockedClasses[className] ~= nil then
+			profile.Data.UnlockedClasses[className] = true
+			return true
+		end
+	end
+	return false
 end
 
 
