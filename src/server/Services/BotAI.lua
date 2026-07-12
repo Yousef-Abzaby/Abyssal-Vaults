@@ -11,12 +11,13 @@ local Workspace = game:GetService("Workspace")
 
 local BotAI = {}
 
-function BotAI.SpawnBot(spawnLocationCFrame, targetPlayer, onDeathCallback)
+-- Added a 'combatStats' table so the ArenaManager can dictate their strength!
+function BotAI.SpawnBot(spawnLocationCFrame, targetPlayer, combatStats, onDeathCallback)
 	local templateFolder = ReplicatedStorage:FindFirstChild("Templates")
 	local botTemplate = templateFolder and templateFolder:FindFirstChild("TrialBot")
 	
 	if not botTemplate then
-		warn("[BotAI] Missing 'TrialBot' template inside ReplicatedStorage.Templates!")
+		warn("[BotAI] Missing 'TrialBot' template!")
 		return nil
 	end
 	
@@ -28,12 +29,11 @@ function BotAI.SpawnBot(spawnLocationCFrame, targetPlayer, onDeathCallback)
 	local rootPart = botClone:FindFirstChild("HumanoidRootPart")
 	
 	if humanoid and rootPart then
-		-- Set reasonable trial difficulty values
-		humanoid.MaxHealth = 80
+		-- Apply the dynamically injected stats!
+		humanoid.MaxHealth = combatStats.Health or 80
 		humanoid.Health = humanoid.MaxHealth
-		humanoid.WalkSpeed = 12
+		humanoid.WalkSpeed = combatStats.Speed or 12
 		
-		-- Simple authoritative tracking routine loop
 		local aiConnection
 		aiConnection = game:GetService("RunService").Heartbeat:Connect(function()
 			if not botClone or not botClone.Parent or humanoid.Health <= 0 then
@@ -45,20 +45,28 @@ function BotAI.SpawnBot(spawnLocationCFrame, targetPlayer, onDeathCallback)
 			local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
 			
 			if targetRoot then
-				-- Direct look-at alignment vectors
 				humanoid:MoveTo(targetRoot.Position)
 				
-				-- Deal simple touch contact damage if close enough
 				if (rootPart.Position - targetRoot.Position).Magnitude < 4 then
 					local targetHumanoid = targetChar:FindFirstChildOfClass("Humanoid")
 					if targetHumanoid and targetHumanoid.Health > 0 then
-						targetHumanoid:TakeDamage(5 * game:GetService("RunService").Heartbeat:Wait())
+						-- Deal dynamic damage!
+						local damageOutput = combatStats.Damage or 5
+						local isBlocking = targetChar:GetAttribute("IsBlocking")
+
+						if isBlocking then
+							-- The Paladin successfully blocked the hit! 
+							print("Block successful! 0 Damage taken.")
+						else
+							-- Deal normal damage
+							local damageOutput = combatStats.Damage or 5
+							targetHumanoid:TakeDamage(damageOutput * game:GetService("RunService").Heartbeat:Wait())
+						end
 					end
 				end
 			end
 		end)
 		
-		-- Listen for weapon elimination events
 		humanoid.Died:Connect(function()
 			if aiConnection then aiConnection:Disconnect() end
 			task.wait(1)

@@ -55,18 +55,29 @@ function ClassManager.ApplyClassStats(player)
 	local classData = ClassManager.Archetypes[currentClass]
 	local character = player.Character
 	
-	-- We apply the Tags FIRST, so the CraftingManager can use them in its math!
 	if character then
 		if classData then
 			local mods = classData.StatModifiers
-			character:SetAttribute("ClassHealthMultiplier", mods.HealthMultiplier)
-			character:SetAttribute("ClassStaminaBoost", mods.StaminaBoost)
-			character:SetAttribute("ClassDamageMultiplier", mods.DamageMultiplier)
-			character:SetAttribute("PassiveGuardRate", mods.GuardRate)
-			character:SetAttribute("HealPower", mods.HealPower)
+			local masteryLvl = profile.Data.ClassMastery[currentClass] or 0
+			
+			-- Mastery grants a compounding 5% power bonus per level
+			local masteryBuff = 1 + (masteryLvl * 0.05) 
+			
+			-- Only apply the buff to POSITIVE traits (We don't want to buff a weakness!)
+			local finalHealthMult = (mods.HealthMultiplier > 1) and (mods.HealthMultiplier * masteryBuff) or mods.HealthMultiplier
+			local finalDamageMult = (mods.DamageMultiplier > 1) and (mods.DamageMultiplier * masteryBuff) or mods.DamageMultiplier
+			local finalStamina = (mods.StaminaBoost > 0) and (mods.StaminaBoost * masteryBuff) or mods.StaminaBoost
+			local finalGuard = (mods.GuardRate > 0) and (mods.GuardRate * masteryBuff) or mods.GuardRate
+			local finalHeal = (mods.HealPower > 1) and (mods.HealPower * masteryBuff) or mods.HealPower
+
+			character:SetAttribute("ClassHealthMultiplier", finalHealthMult)
+			character:SetAttribute("ClassStaminaBoost", finalStamina)
+			character:SetAttribute("ClassDamageMultiplier", finalDamageMult)
+			character:SetAttribute("PassiveGuardRate", finalGuard)
+			character:SetAttribute("HealPower", finalHeal)
 			character:SetAttribute("PlayerClass", currentClass)
 		else
-			-- Default fallbacks if they have no class selected yet
+			-- Default fallbacks
 			character:SetAttribute("ClassHealthMultiplier", 1.0)
 			character:SetAttribute("ClassStaminaBoost", 0)
 			character:SetAttribute("ClassDamageMultiplier", 1.0)
@@ -76,7 +87,6 @@ function ClassManager.ApplyClassStats(player)
 		end
 	end
 	
-	-- Now we trigger the gear calculation which will read the multiplier we just set
 	CraftingManager.ApplyGearStats(player)
 end
 
@@ -90,9 +100,10 @@ function ClassManager.Init()
 				CurrentClass = profile.Data.CurrentClass,
 				Level = profile.Data.ClassLevel,
 				Archetypes = ClassManager.Archetypes,
-				UnlockedClasses = profile.Data.UnlockedClasses 
+				UnlockedClasses = profile.Data.UnlockedClasses,
+				ClassMastery = profile.Data.ClassMastery 
 			}
-			
+
 		elseif actionType == "SelectClass" then
 			if not ClassManager.Archetypes[requestedClass] then 
 				return false, "Invalid selection!" 

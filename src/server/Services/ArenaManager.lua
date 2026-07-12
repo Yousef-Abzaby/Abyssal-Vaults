@@ -1,9 +1,8 @@
 -- [[
 -- 	================================================================================
 -- 	FILE: ArenaManager.lua
--- 	DESCRIPTION: Manages Class Trials. Handles teleporting players to the arena,
--- 	             equipping temporary trial weapons, spawning bots, and unlocking
--- 	             classes upon victory.
+-- 	DESCRIPTION: Manages Class Trials. Upgraded to route players between initial
+-- 	             Unlock Trials and infinitely scaling Mastery Trials!
 -- 	================================================================================
 -- ]]
 
@@ -33,23 +32,25 @@ function ArenaManager.StartTrial(player, trialClass)
 	
 	local profile = PlayerDataManager.GetProfile(player)
 	if not profile then return false, "Data loading..." end
-	if profile.Data.UnlockedClasses[trialClass] then return false, "You have already unlocked this class!" end
 
 	local character = player.Character
 	if not character or not character:FindFirstChild("HumanoidRootPart") then return false, "Character not found!" end
 
+	-- Determine Trial Type
+	local isMasteryTrial = profile.Data.UnlockedClasses[trialClass] == true
+	local currentMastery = profile.Data.ClassMastery[trialClass] or 0
+
 	ActiveTrials[player] = true
 	local originalPosition = character.HumanoidRootPart.CFrame
-
-	-- FIXED: Added ', true' to recursively search inside your ClassArena model!
 	local arenaSpawn = Workspace:FindFirstChild("ArenaSpawn", true)
 	
 	if arenaSpawn then
 		character.HumanoidRootPart.CFrame = arenaSpawn.CFrame + Vector3.new(0, 5, 0)
 	else
-		warn("[ArenaManager] Missing 'ArenaSpawn' part in Workspace! Check your spelling.")
+		warn("[ArenaManager] Missing 'ArenaSpawn' part in Workspace!")
 	end
 
+	-- Strip and Equip Trial Weapon
 	local targetToolName = TRIAL_WEAPONS[trialClass]
 	for _, tool in ipairs(player.Backpack:GetChildren()) do tool:Destroy() end
 	local equippedTool = character:FindFirstChildOfClass("Tool")
@@ -61,23 +62,36 @@ function ArenaManager.StartTrial(player, trialClass)
 		trialWeapon.Parent = player.Backpack
 	end
 
-	ArenaManager.SpawnTrialBots(player, trialClass, originalPosition)
+	-- Execute the Combat Spawner
+	ArenaManager.SpawnTrialBots(player, trialClass, originalPosition, isMasteryTrial, currentMastery)
 	
-	return true, "Trial Started! Defeat the bots using your new weapon!"
+	if isMasteryTrial then
+		return true, "Mastery Trial Level " .. (currentMastery + 1) .. " Started!"
+	else
+		return true, "Unlock Trial Started! Defeat the bots!"
+	end
 end
 
-function ArenaManager.SpawnTrialBots(player, trialClass, originalPosition)
+function ArenaManager.SpawnTrialBots(player, trialClass, originalPosition, isMasteryTrial, currentMastery)
+	-- DYNAMIC SCALING MATH
 	local botsToKill = 5
-	local botsKilled = 0
+	local botStats = { Health = 80, Damage = 5, Speed = 12 }
 	
-	-- FIXED: Added ', true' here as well so the bots know where to spawn!
+	if isMasteryTrial then
+		-- Every level adds +2 bots, +40 Health, and +2 Damage per tick!
+		botsToKill = 5 + (currentMastery * 2)
+		botStats.Health = 80 + (currentMastery * 40)
+		botStats.Damage = 5 + (currentMastery * 2)
+		botStats.Speed = math.clamp(12 + (currentMastery * 0.5), 12, 22) -- Caps speed so they don't break physics
+	end
+	
+	local botsKilled = 0
 	local arenaSpawn = Workspace:FindFirstChild("ArenaSpawn", true)
 	local centerPosition = arenaSpawn and arenaSpawn.Position or Vector3.new(0, 0, 0)
 	
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local playerDeathConnection
-	
 	local activeBotsList = {}
 	
 	local function cleanupTrialConnections(completedSuccessfully)
@@ -86,7 +100,7 @@ function ArenaManager.SpawnTrialBots(player, trialClass, originalPosition)
 			if bot and bot.Parent then bot:Destroy() end
 		end
 		if not completedSuccessfully then
-			ArenaManager.EndTrial(player, trialClass, false, originalPosition)
+			ArenaManager.EndTrial(player, trialClass, false, originalPosition, isMasteryTrial)
 		end
 	end
 	
@@ -101,11 +115,11 @@ function ArenaManager.SpawnTrialBots(player, trialClass, originalPosition)
 		local spawnOffset = Vector3.new(math.cos(angle) * 35, 2, math.sin(angle) * 35)
 		local botCFrame = CFrame.new(centerPosition + spawnOffset)
 		
-		local bot = BotAI.SpawnBot(botCFrame, player, function()
+		local bot = BotAI.SpawnBot(botCFrame, player, botStats, function()
 			botsKilled += 1
 			if botsKilled >= botsToKill then
 				if playerDeathConnection then playerDeathConnection:Disconnect() end
-				ArenaManager.EndTrial(player, trialClass, true, originalPosition)
+				ArenaManager.EndTrial(player, trialClass, true, originalPosition, isMasteryTrial)
 			end
 		end)
 		
@@ -113,7 +127,7 @@ function ArenaManager.SpawnTrialBots(player, trialClass, originalPosition)
 	end
 end
 
-function ArenaManager.EndTrial(player, trialClass, isVictory, originalPosition)
+function ArenaManager.EndTrial(player, trialClass, isVictory, originalPosition, isMasteryTrial)
 	ActiveTrials[player] = nil
 	
 	local character = player.Character
@@ -122,13 +136,18 @@ function ArenaManager.EndTrial(player, trialClass, isVictory, originalPosition)
 	end
 	
 	if isVictory then
-		PlayerDataManager.UnlockClass(player, trialClass)
-		CraftingManager.ApplyGearStats(player)
-		print(player.Name .. " successfully unlocked the " .. trialClass .. " class!")
+		if isMasteryTrial then
+			local _, newLevel = PlayerDataManager.LevelUpMastery(player, trialClass)
+			print(player.Name .. " reached Mastery Level " .. newLevel .. " for " .. trialClass .. "!")
+		else
+			PlayerDataManager.UnlockClass(player, trialClass)
+			print(player.Name .. " successfully unlocked " .. trialClass .. "!")
+		end
 	else
-		CraftingManager.ApplyGearStats(player)
 		print(player.Name .. " failed the trial.")
 	end
+	
+	CraftingManager.ApplyGearStats(player)
 end
 
 function ArenaManager.Init()

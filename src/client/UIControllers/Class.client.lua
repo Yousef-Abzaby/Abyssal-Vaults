@@ -2,8 +2,7 @@
 -- 	================================================================================
 -- 	FILE: ClassController.client.lua
 -- 	DESCRIPTION: Handles local client processing for character class selections.
--- 	             Procedurally creates structural frames, list layouts, and triggers
--- 	             server updates for combat readiness.
+-- 	             Upgraded to display infinite Class Mastery scaling and bonus %!
 -- 	================================================================================
 -- ]]
 
@@ -13,11 +12,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- // SYSTEM SYNC NETWORKING \\ --
 local classAction = ReplicatedStorage:WaitForChild("ClassAction")
 local closeMenusEvent = ReplicatedStorage:WaitForChild("CloseMenusEvent")
 
--- // BULLETPROOF CLEANUP \\ --
 local oldClassMenu = playerGui:FindFirstChild("ClassGui")
 if oldClassMenu then oldClassMenu:Destroy() end
 
@@ -27,7 +24,6 @@ screenGui.Name = "ClassGui"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = playerGui
 
--- Sidebar Trigger Button
 local openBtn = Instance.new("TextButton")
 openBtn.Name = "OpenClassBtn"
 openBtn.Size = UDim2.new(0, 150, 0, 50)
@@ -39,12 +35,8 @@ openBtn.Font = Enum.Font.GothamBlack
 openBtn.TextScaled = true
 openBtn.Text = "CLASSES"
 openBtn.Parent = screenGui
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
 
-local btnCorner = Instance.new("UICorner")
-btnCorner.CornerRadius = UDim.new(0, 8)
-btnCorner.Parent = openBtn
-
--- Main Layout Window
 local mainFrame = Instance.new("Frame")
 mainFrame.Size = UDim2.new(0, 420, 0, 500)
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -52,10 +44,7 @@ mainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 mainFrame.Visible = false
 mainFrame.Parent = screenGui
-
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 12)
-mainCorner.Parent = mainFrame
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
 
 local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, 0, 0, 50)
@@ -81,7 +70,6 @@ listLayout.Padding = UDim.new(0, 12)
 listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 listLayout.Parent = listFrame
 
--- Close Menues Signal Interception
 closeMenusEvent.Event:Connect(function(openedMenu)
 	if openedMenu ~= "Classes" then mainFrame.Visible = false end
 end)
@@ -91,25 +79,23 @@ local function refreshClassMenu()
 	local success, data = classAction:InvokeServer("GetConfig")
 	if not success or not data then return end
 
-	-- Wipe old cards out cleanly
 	for _, child in ipairs(listFrame:GetChildren()) do
 		if child:IsA("Frame") then child:Destroy() end
 	end
 
 	for className, details in pairs(data.Archetypes) do
 		local isActiveRole = (data.CurrentClass == className)
-		
-		-- Check if the database says this class is unlocked!
 		local isUnlocked = data.UnlockedClasses and data.UnlockedClasses[className]
+		
+		-- // NEW: Calculate Mastery Stats for UI \\ --
+		local masteryLvl = data.ClassMastery and data.ClassMastery[className] or 0
+		local masteryBonusPercent = masteryLvl * 5 -- 5% per level
 
 		local card = Instance.new("Frame")
 		card.Size = UDim2.new(1, -10, 0, 110)
 		card.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
 		card.Parent = listFrame
-
-		local cardCorner = Instance.new("UICorner")
-		cardCorner.CornerRadius = UDim.new(0, 8)
-		cardCorner.Parent = card
+		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
 
 		local nameLabel = Instance.new("TextLabel")
 		nameLabel.Size = UDim2.new(0.6, 0, 0.3, 0)
@@ -121,6 +107,18 @@ local function refreshClassMenu()
 		nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 		nameLabel.TextScaled = true
 		nameLabel.Parent = card
+		
+		-- // NEW: The Gold Mastery Badge \\ --
+		local masteryBadge = Instance.new("TextLabel")
+		masteryBadge.Size = UDim2.new(0.4, 0, 0.2, 0)
+		masteryBadge.Position = UDim2.new(0.55, 0, 0.15, 0)
+		masteryBadge.BackgroundTransparency = 1
+		masteryBadge.Text = "MASTERY LV." .. masteryLvl .. " (+" .. masteryBonusPercent .. "%)"
+		masteryBadge.TextColor3 = Color3.fromRGB(255, 215, 0)
+		masteryBadge.Font = Enum.Font.GothamBold
+		masteryBadge.TextXAlignment = Enum.TextXAlignment.Right
+		masteryBadge.TextScaled = true
+		masteryBadge.Parent = card
 
 		local descLabel = Instance.new("TextLabel")
 		descLabel.Size = UDim2.new(0.6, 0, 0.5, 0)
@@ -135,29 +133,23 @@ local function refreshClassMenu()
 
 		local selectBtn = Instance.new("TextButton")
 		selectBtn.Size = UDim2.new(0.25, 0, 0.4, 0)
-		selectBtn.Position = UDim2.new(0.7, 0, 0.3, 0)
+		selectBtn.Position = UDim2.new(0.7, 0, 0.45, 0) -- Shifted down slightly to make room for badge
 		selectBtn.Font = Enum.Font.GothamBlack
 		selectBtn.TextScaled = true
 		selectBtn.Parent = card
+		Instance.new("UICorner", selectBtn).CornerRadius = UDim.new(0, 6)
 
-		local sCorner = Instance.new("UICorner")
-		sCorner.CornerRadius = UDim.new(0, 6)
-		sCorner.Parent = selectBtn
-
-		-- Dynamic Button Logic based on Unlock State!
 		if isActiveRole then
 			selectBtn.BackgroundColor3 = Color3.fromRGB(50, 180, 90)
 			selectBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 			selectBtn.Text = "ACTIVE"
 			selectBtn.Interactable = false
 		elseif not isUnlocked then
-			-- If they haven't beaten the trial, lock it down visually
 			selectBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 75)
 			selectBtn.TextColor3 = Color3.fromRGB(130, 130, 130)
 			selectBtn.Text = "LOCKED"
 			selectBtn.Interactable = false
 		else
-			-- If it's unlocked and not active, let them click it
 			selectBtn.BackgroundColor3 = Color3.fromRGB(50, 150, 255)
 			selectBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 			selectBtn.Text = "SELECT"

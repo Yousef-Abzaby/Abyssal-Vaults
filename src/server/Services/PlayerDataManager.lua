@@ -30,11 +30,10 @@ local ProfileTemplate = {
 	CurrentClass = "None",
 	ClassLevel = 1,
 	UnlockedClasses = {
-		Warrior = false,
-		Mage = false,
-		Paladin = false,
-		Archer = false,
-		Healer = false
+		Warrior = false, Mage = false, Paladin = false, Archer = false, Healer = false
+	},
+	ClassMastery = {
+		Warrior = 0, Mage = 0, Paladin = 0, Archer = 0, Healer = 0
 	},
 	VoidCrystals = 0,
 	DailyStreak = 1,
@@ -350,6 +349,15 @@ function PlayerDataManager.UnlockClass(player, className)
 		end
 	end
 	return false
+end
+
+function PlayerDataManager.LevelUpMastery(player, className)
+	local profile = Profiles[player]
+	if profile and profile.Data.ClassMastery[className] ~= nil then
+		profile.Data.ClassMastery[className] += 1
+		return true, profile.Data.ClassMastery[className]
+	end
+	return false, 0
 end
 
 
