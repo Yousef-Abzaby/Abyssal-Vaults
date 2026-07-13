@@ -9,10 +9,9 @@
 
 -- // DEPENDENCIES \\ --
 local Players = game:GetService("Players")
-local ServerScriptService = game:GetService("ServerScriptService")
-
 local ProfileService = require(script.Parent:WaitForChild("ProfileService"))
-local PlotManager = require(script.Parent:WaitForChild("PlotManager"))
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+local PlotManager = require(Services:WaitForChild("Social_And_World"):WaitForChild("PlotManager"))
 
 local PlayerDataManager = {}
 

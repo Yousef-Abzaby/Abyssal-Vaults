@@ -8,7 +8,8 @@
 ]]
 
 -- // DEPENDENCIES \\ --
-local AchievementManager = require(script.Parent:WaitForChild("AchievementManager"))
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+local AchievementManager = require(Services:WaitForChild("Progression"):WaitForChild("AchievementManager"))
 
 local DummyAI = {}
 

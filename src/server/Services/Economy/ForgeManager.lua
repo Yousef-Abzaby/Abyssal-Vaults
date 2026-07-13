@@ -10,7 +10,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CraftingDictionary = require(ReplicatedStorage.Shared:WaitForChild("CraftingDictionary"))
 
-local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+local PlayerDataManager = require(Services:WaitForChild("Core"):WaitForChild("PlayerDataManager"))
 local ForgeManager = {}
 
 -- // CORE MATH LOGIC \\ --

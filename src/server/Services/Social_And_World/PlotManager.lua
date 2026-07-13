@@ -96,7 +96,8 @@ function PlotManager.Init()
 end
 
 function PlotManager.AssignPlot(player)
-	local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
+	local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+	local PlayerDataManager = require(Services:WaitForChild("Core"):WaitForChild("PlayerDataManager"))
 	local profile = PlayerDataManager.GetProfile(player)
 	if not profile then return nil end
 	

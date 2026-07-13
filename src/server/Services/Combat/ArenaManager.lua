@@ -10,9 +10,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
-local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
-local CraftingManager = require(script.Parent:WaitForChild("CraftingManager"))
-local BotAI = require(script.Parent:WaitForChild("BotAI"))
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+local PlayerDataManager = require(Services:WaitForChild("Core"):WaitForChild("PlayerDataManager"))
+local CraftingManager = require(Services:WaitForChild("Economy"):WaitForChild("CraftingManager"))
+local BotAI = require(script.Parent:WaitForChild("AI"):WaitForChild("BotAI"))
 
 local ArenaManager = {}
 

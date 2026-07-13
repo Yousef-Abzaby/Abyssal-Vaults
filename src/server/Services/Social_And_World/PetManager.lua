@@ -10,9 +10,9 @@
 
 -- // DEPENDENCIES \\ --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+local PlayerDataManager = require(Services:WaitForChild("Core"):WaitForChild("PlayerDataManager"))
 
-local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
 
 local PetManager = {}
 

@@ -10,11 +10,10 @@
 
 -- // DEPENDENCIES \\ --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
 -- Relative path requires to access other Server Services
-local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
--- local EconomyManager = require(script.Parent:WaitForChild("EconomyManager"))
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+local PlayerDataManager = require(Services:WaitForChild("Core"):WaitForChild("PlayerDataManager"))
 
 -- // NETWORKING \\ --
 local achievementEvent = ReplicatedStorage:WaitForChild("AchievementEvent")

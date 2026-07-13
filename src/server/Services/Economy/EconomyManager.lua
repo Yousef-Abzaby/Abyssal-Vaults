@@ -12,14 +12,12 @@
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 local Debris = game:GetService("Debris")
-local ReplicatedStorage = game:GetService("ReplicatedStorage") 
-local ServerScriptService = game:GetService("ServerScriptService")
-
--- Relative path requires to access other Server Services
-local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
-local PetManager = require(script.Parent:WaitForChild("PetManager"))
-local QuestManager = require(script.Parent:WaitForChild("QuestManager"))
-local WorldConfig = require(script.Parent:WaitForChild("WorldConfig"))
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+local PlayerDataManager = require(Services:WaitForChild("Core"):WaitForChild("PlayerDataManager"))
+local PetManager = require(Services:WaitForChild("Social_And_World"):WaitForChild("PetManager"))
+local QuestManager =  require(Services:WaitForChild("Progression"):WaitForChild("QuestManager"))
+local WorldConfig =  require(Services:WaitForChild("Core"):WaitForChild("WorldConfig"))
 
 local EconomyManager = {}
 

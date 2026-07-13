@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 -- We uncommented this so the script can access your real player data!
-local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+local PlayerDataManager = require(Services:WaitForChild("Core"):WaitForChild("PlayerDataManager"))
 
 local DailyRewardManager = {}
 

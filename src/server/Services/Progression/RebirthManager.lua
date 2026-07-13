@@ -8,11 +8,10 @@
 ]]
 
 local Workspace = game:GetService("Workspace")
-local ServerScriptService = game:GetService("ServerScriptService")
-
-local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
-local PlotManager = require(script.Parent:WaitForChild("PlotManager"))
-local EconomyManager = require(script.Parent:WaitForChild("EconomyManager"))
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+local PlayerDataManager = require(Services:WaitForChild("Core"):WaitForChild("PlayerDataManager"))
+local PlotManager = require(Services:WaitForChild("Social_And_World"):WaitForChild("PlotManager"))
+local EconomyManager = require(Services:WaitForChild("Economy"):WaitForChild("EconomyManager"))
 
 local RebirthManager = {}
 

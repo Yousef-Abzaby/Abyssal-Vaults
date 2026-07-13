@@ -10,10 +10,10 @@
 -- // DEPENDENCIES \\ --
 local TweenService = game:GetService("TweenService")
 local ServerStorage = game:GetService("ServerStorage")
-
-local AchievementManager = require(script.Parent:WaitForChild("AchievementManager"))
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
+local AchievementManager = require(game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services"):WaitForChild("Progression"):WaitForChild("AchievementManager"))
 local DummyAI = require(script.Parent:WaitForChild("DummyAI")) -- Imports the Dummy Brain!
-local TeleportManager = require(script.Parent:WaitForChild("TeleportManager"))
+local TeleportManager = require(Services:WaitForChild("Core"):WaitForChild("TeleportManager"))
 
 -- // CLASS DEFINITION \\ --
 local TitanBoss = {}

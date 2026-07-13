@@ -12,11 +12,11 @@
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
+local Services = game:GetService("ServerScriptService"):WaitForChild("Server"):WaitForChild("Services")
 
 -- Relative path to the data manager for issuing the premium currency reward
-local PlayerDataManager = require(script.Parent:WaitForChild("PlayerDataManager"))
-local QuestManager = require(game.ServerScriptService.Server.Services:WaitForChild("QuestManager"))
+local PlayerDataManager = require(Services:WaitForChild("Core"):WaitForChild("PlayerDataManager"))
+local QuestManager = require(Services:WaitForChild("Progression"):WaitForChild("QuestManager"))
 
 local VaultManager = {}
 

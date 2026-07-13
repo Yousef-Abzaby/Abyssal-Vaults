@@ -18,12 +18,12 @@
     "StarterPlayer": {
       "StarterCharacterScripts": {
         "Player": {
-          "$path": "src/client/Player"
+          "$path": "src/client/PlayerControls"
         }
       },
       "StarterPlayerScripts": {
-        "UIControllers": {
-          "$path": "src/client/UIControllers"
+        "UI": {
+          "$path": "src/client/UI"
         }
       }
     },
