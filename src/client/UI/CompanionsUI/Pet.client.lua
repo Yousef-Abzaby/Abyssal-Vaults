@@ -42,7 +42,7 @@ screenGui.Parent = playerGui
 -- The Unified Sidebar Button
 local openBtn = Instance.new("TextButton")
 openBtn.Size = UDim2.new(0, 150, 0, 50)
-openBtn.Position = UDim2.new(0, 20, 0.5, 60) 
+openBtn.Position = UDim2.new(0, 20, 0.5, -120) 
 openBtn.AnchorPoint = Vector2.new(0, 0.5)
 openBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
 openBtn.TextColor3 = Color3.fromRGB(255, 255, 255)

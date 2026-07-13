@@ -385,7 +385,35 @@ local function PlayerAdded(player)
             
 			local assignedPlot = PlotManager.AssignPlot(player)
 			if assignedPlot then
+				-- Fire the event so Main.server.lua can load the tycoon structures
 				PlayerDataManager.OnDataLoaded:Fire(player, assignedPlot)
+				
+				-- ==========================================
+				-- MULTIPLAYER SPAWNING LOGIC
+				-- ==========================================
+				local function teleportToPlot()
+					local character = player.Character or player.CharacterAdded:Wait()
+					local rootPart = character:WaitForChild("HumanoidRootPart")
+					
+					-- Look for a part named "SpawnLocation" inside the assigned plot
+					local plotSpawn = assignedPlot:FindFirstChild("SpawnLocation") or assignedPlot:FindFirstChildOfClass("SpawnLocation")
+					
+					if plotSpawn then
+						-- Teleport the player slightly above their plot's spawn pad
+						rootPart.CFrame = plotSpawn.CFrame + Vector3.new(0, 3, 0)
+					else
+						warn("[PlayerDataManager] No SpawnLocation found inside " .. assignedPlot.Name)
+					end
+				end
+
+				-- 1. Teleport them immediately upon joining the game
+				task.spawn(teleportToPlot)
+				
+				-- 2. Teleport them automatically every time they respawn (after dying in the arena)
+				player.CharacterAdded:Connect(function(character)
+					teleportToPlot()
+				end)
+				-- ==========================================
 			end
 		else
 			profile:Release()

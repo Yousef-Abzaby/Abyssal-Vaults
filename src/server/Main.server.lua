@@ -51,6 +51,7 @@ local QuestManager         = fetchManager("QuestManager")
 local WorldManager         = fetchManager("WorldManager")
 local ClassManager         = fetchManager("ClassManager")
 local ArenaManager         = fetchManager("ArenaManager")
+local TradeManager		   = fetchManager("TradeManager")
 
 -- ==========================================
 -- PHASE 2: SYSTEM INITIALIZATION
@@ -70,6 +71,7 @@ QuestManager.Init()
 WorldManager.Init()
 ClassManager.Init()
 ArenaManager.Init()
+TradeManager.Init()
 
 -- ==========================================
 -- PHASE 3: GLOBAL EVENT ROUTING
